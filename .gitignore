@@ -5,3 +5,7 @@ ai_server/faces/*
 !ai_server/faces/HUONG_DAN.txt
 __pycache__/
 *.pyc
+
+# File khóa tạm của LibreOffice/Office
+.~lock.*#
+~$*
