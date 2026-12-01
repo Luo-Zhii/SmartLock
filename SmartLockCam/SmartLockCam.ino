@@ -1,0 +1,177 @@
+/*
+ * CAMERA CHO KHÓA CỬA THÔNG MINH - ESP32-CAM (AI-Thinker, cảm biến OV2640)
+ *
+ * Nhiệm vụ: vào WiFi do khóa phát (SmartLock-ESP32) với IP cố định 192.168.4.50
+ * và cho máy chủ AI lấy ảnh JPEG để nhận diện khuôn mặt.
+ *
+ *   GET /             trang xem camera (tự làm mới ảnh)            cần ?key=CAM_KEY
+ *   GET /capture      1 ảnh JPEG 640x480                          cần ?key=CAM_KEY
+ *   GET /flash?on=1   bật/tắt đèn flash GPIO4 (khi trời tối)        cần ?key=CAM_KEY
+ *   GET /status       JSON: uptime, RSSI, số ảnh đã chụp (không cần key)
+ *
+ * Việc nhận diện chạy ở máy chủ AI (ai_server/face_ai.py), không chạy trên ESP32-CAM:
+ * mô hình SFace cần ~37MB, lớn hơn nhiều so với 4MB PSRAM của ESP32-CAM.
+ *
+ * Arduino IDE: board "AI Thinker ESP32-CAM", PSRAM Enabled.
+ * Nạp code qua đế ESP32-CAM-MB (cổng micro USB) hoặc mạch USB-TTL (nối IO0 xuống GND khi nạp).
+ */
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include "esp_camera.h"
+
+// ===== WiFi của khóa =====
+const char* WIFI_SSID = "SmartLock-ESP32";
+const char* WIFI_PASS = "12345678";
+const IPAddress CAM_IP(192, 168, 4, 50);   // IP cố định để máy chủ AI biết chỗ lấy ảnh
+const IPAddress GATEWAY(192, 168, 4, 1);   // chính là con khóa ESP32
+const IPAddress SUBNET(255, 255, 255, 0);
+
+// Khóa truy cập ảnh: máy chủ AI gửi kèm ?key=... (đặt giống CAM_KEY trong ai_server/config.json)
+const char* CAM_KEY = "nhom08-cam-key";
+
+// ===== Chân camera AI-Thinker =====
+#define PWDN_GPIO_NUM  32
+#define RESET_GPIO_NUM -1
+#define XCLK_GPIO_NUM  0
+#define SIOD_GPIO_NUM  26
+#define SIOC_GPIO_NUM  27
+#define Y9_GPIO_NUM    35
+#define Y8_GPIO_NUM    34
+#define Y7_GPIO_NUM    39
+#define Y6_GPIO_NUM    36
+#define Y5_GPIO_NUM    21
+#define Y4_GPIO_NUM    19
+#define Y3_GPIO_NUM    18
+#define Y2_GPIO_NUM    5
+#define VSYNC_GPIO_NUM 25
+#define HREF_GPIO_NUM  23
+#define PCLK_GPIO_NUM  22
+#define FLASH_LED_PIN  4
+
+WebServer server(80);
+unsigned long frames = 0;
+unsigned long lastWifiTry = 0;
+bool cameraOk = false;
+
+const char VIEW_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmartLock Camera</title>
+<style>
+html{background:#0b0d11}body{margin:0;padding:16px;font-family:system-ui,sans-serif;color:#e7ecf2;background:#0b0d11}
+.wrap{max-width:660px;margin:0 auto}h1{font-size:16px;margin:0 0 12px}
+img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid #242c37;background:#151a21}
+p{font-size:13px;color:#8a95a6;margin:10px 0 0}
+</style></head><body><div class="wrap">
+<h1>📷 SmartLock Camera</h1><img id="v" alt="Camera">
+<p>Ảnh tự làm mới mỗi 0.5 giây. Máy chủ AI lấy ảnh từ /capture.</p>
+</div><script>
+const k = new URLSearchParams(location.search).get('key') || '';
+const v = document.getElementById('v');
+function next(){ v.src = '/capture?key=' + encodeURIComponent(k) + '&t=' + Date.now(); }
+v.onload = () => setTimeout(next, 500); v.onerror = () => setTimeout(next, 2000); next();
+</script></body></html>
+)rawliteral";
+
+bool keyOk() {
+  if (server.arg("key") == CAM_KEY) return true;
+  server.send(403, "text/plain", "Sai key");
+  return false;
+}
+
+void handleView() {
+  if (!keyOk()) return;
+  server.send_P(200, "text/html", VIEW_HTML);
+}
+
+void handleCapture() {
+  if (!keyOk()) return;
+  if (!cameraOk) { server.send(503, "text/plain", "Camera loi"); return; }
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) { server.send(503, "text/plain", "Khong chup duoc anh"); return; }
+  frames++;
+  server.sendHeader("Cache-Control", "no-store");
+  server.setContentLength(fb->len);
+  server.send(200, "image/jpeg", "");
+  server.sendContent((const char*)fb->buf, fb->len);
+  esp_camera_fb_return(fb);
+}
+
+void handleFlash() {
+  if (!keyOk()) return;
+  bool on = server.arg("on") == "1";
+  digitalWrite(FLASH_LED_PIN, on ? HIGH : LOW);
+  server.send(200, "application/json", on ? "{\"flash\":true}" : "{\"flash\":false}");
+}
+
+void handleStatus() {
+  String j = "{\"camera\":" + String(cameraOk ? "true" : "false") +
+             ",\"uptime\":" + String(millis() / 1000) +
+             ",\"rssi\":" + String(WiFi.RSSI()) +
+             ",\"frames\":" + String(frames) + "}";
+  server.send(200, "application/json", j);
+}
+
+bool initCamera() {
+  camera_config_t c = {};
+  c.ledc_channel = LEDC_CHANNEL_0;
+  c.ledc_timer = LEDC_TIMER_0;
+  c.pin_d0 = Y2_GPIO_NUM; c.pin_d1 = Y3_GPIO_NUM; c.pin_d2 = Y4_GPIO_NUM; c.pin_d3 = Y5_GPIO_NUM;
+  c.pin_d4 = Y6_GPIO_NUM; c.pin_d5 = Y7_GPIO_NUM; c.pin_d6 = Y8_GPIO_NUM; c.pin_d7 = Y9_GPIO_NUM;
+  c.pin_xclk = XCLK_GPIO_NUM; c.pin_pclk = PCLK_GPIO_NUM;
+  c.pin_vsync = VSYNC_GPIO_NUM; c.pin_href = HREF_GPIO_NUM;
+  c.pin_sccb_sda = SIOD_GPIO_NUM; c.pin_sccb_scl = SIOC_GPIO_NUM;
+  c.pin_pwdn = PWDN_GPIO_NUM; c.pin_reset = RESET_GPIO_NUM;
+  c.xclk_freq_hz = 20000000;
+  c.pixel_format = PIXFORMAT_JPEG;
+  c.frame_size = FRAMESIZE_VGA;          // 640x480: đủ nét cho nhận diện ở khoảng 0.5–1.5m
+  c.jpeg_quality = 12;                   // 0-63, nhỏ = nét hơn
+  c.fb_count = psramFound() ? 2 : 1;
+  c.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
+  c.grab_mode = CAMERA_GRAB_LATEST;      // luôn lấy ảnh mới nhất, không lấy ảnh cũ trong hàng đợi
+  if (!psramFound()) c.frame_size = FRAMESIZE_QVGA;
+
+  esp_err_t err = esp_camera_init(&c);
+  if (err != ESP_OK) {
+    Serial.printf("Khoi dong camera loi 0x%x\n", err);
+    return false;
+  }
+  return true;
+}
+
+// Kết nối lại WiFi mà không chặn chương trình (khóa có thể khởi động sau camera)
+void keepWifi() {
+  if (WiFi.status() == WL_CONNECTED) return;
+  if (millis() - lastWifiTry < 5000) return;
+  lastWifiTry = millis();
+  Serial.println("Dang ket noi WiFi SmartLock-ESP32...");
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(FLASH_LED_PIN, OUTPUT);
+  digitalWrite(FLASH_LED_PIN, LOW);
+
+  cameraOk = initCamera();
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.config(CAM_IP, GATEWAY, SUBNET);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  lastWifiTry = millis();
+
+  server.on("/", HTTP_GET, handleView);
+  server.on("/capture", HTTP_GET, handleCapture);
+  server.on("/flash", HTTP_GET, handleFlash);
+  server.on("/status", HTTP_GET, handleStatus);
+  server.begin();
+  Serial.println("Camera: http://192.168.4.50/?key=" + String(CAM_KEY));
+}
+
+void loop() {
+  keepWifi();
+  server.handleClient();
+}

@@ -1,0 +1,7 @@
+# Mô hình ONNX (~40MB) — tải bằng: python ai_server/download_models.py
+ai_server/models/*.onnx
+# Ảnh khuôn mặt đăng ký là dữ liệu cá nhân, không đưa lên git
+ai_server/faces/*
+!ai_server/faces/HUONG_DAN.txt
+__pycache__/
+*.pyc

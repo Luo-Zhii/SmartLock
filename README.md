@@ -1,33 +1,109 @@
-# 🔐 SmartLock – Khóa cửa thông minh nhập PIN trên Web (ESP32)
+# 🔐 SmartLock – Khóa cửa thông minh nhập PIN trên Web + AI nhận diện khuôn mặt (ESP32) · Bản final
 
-Đề tài IoT: **Khóa cửa thông minh kết hợp nhập mật khẩu (PIN Code) trên Web**, trọng tâm là *bảo mật & xử lý chuỗi*.
+Đề tài IoT của **Nhóm 08** (Đại học Thăng Long, môn Internet of Things, GVHD Nguyễn Hùng Cường): **Khóa cửa thông minh kết hợp nhập mật khẩu (PIN Code) trên Web**, trọng tâm là *bảo mật & xử lý chuỗi*.
 
-ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng thái** và **bàn phím số**. Người dùng kết nối điện thoại vào WiFi đó, nhập đúng PIN thì ESP32 kích relay để mở khóa và LED xanh sáng. Nhập sai thì LED đỏ nháy. Sai nhiều lần thì hệ thống báo động.
+| MSSV | Họ tên |
+|---|---|
+| A47304 | Vũ Hữu Uy |
+| A48496 | Nguyễn Đức Duy |
+| A47162 | Trần Văn Dũng |
 
-**Lắp trên breadboard, không cần màn hình OLED.** Phần bắt buộc chỉ gồm ESP32, breadboard, Relay 2 kênh, LED xanh, LED đỏ và dây cắm, không phải cắt hay xoắn dây nào. Còi buzzer, LED vàng, 2 nút và PIR là phần tùy chọn.
+ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng thái** và **bàn phím số**. Người dùng kết nối điện thoại vào WiFi đó, nhập đúng PIN thì ESP32 kích relay để mở khóa và LED xanh sáng. Nhập sai thì LED đỏ nháy. Sai nhiều lần thì hệ thống tạm khóa và báo động.
 
-> 📘 **Hướng dẫn đầy đủ** gồm hình vẽ cách nối LED và nút, sơ đồ chân ESP32, cắm dây từng bước có kiểm tra, giải thích code, bảo mật, kiểm thử và xử lý lỗi: tải file [`SmartLock_HuongDan.html`](SmartLock_HuongDan.html) về, mở bằng trình duyệt, nhấn **Ctrl+P** để lưu thành PDF.
+**Mới ở bản final: AI nhận diện khuôn mặt.** Một ESP32-CAM gắn ở cửa chụp ảnh, máy chủ AI (laptop, Python + OpenCV) nhận diện bằng mạng nơ-ron YuNet + SFace. Người đã đăng ký nhìn vào camera là cửa mở (hoặc mặt + PIN ở chế độ 2 lớp); người lạ 3 lần trong 60 giây thì báo động. Kết quả gửi về khóa được ký HMAC-SHA256 trên nonce dùng một lần nên không giả mạo được.
+
+**Lắp trên breadboard, không cần màn hình OLED.** Phần bắt buộc chỉ gồm ESP32, breadboard, Relay 2 kênh, LED xanh, LED đỏ và dây cắm. Còi buzzer, LED vàng, 2 nút và PIR là phần tùy chọn.
+
+> 📄 **Báo cáo:** [`Bao_cao_IOT_Nhom08_final.docx`](Bao_cao_IOT_Nhom08_final.docx) (bản PDF: [`Bao_cao_IOT_Nhom08_final.pdf`](Bao_cao_IOT_Nhom08_final.pdf)). **Mô tả hệ thống:** [`SmartLock_MoTa_HeThong.pdf`](SmartLock_MoTa_HeThong.pdf).
+>
+> 📘 **Hướng dẫn đầy đủ** gồm bảng cải tiến so với lần 1, chương AI nhận diện khuôn mặt, sơ đồ chân ESP32, cắm dây từng bước có kiểm tra, ảnh demo, giải thích code, bảo mật, 24 kịch bản kiểm thử và xử lý lỗi: mở file [`SmartLock_HuongDan.html`](SmartLock_HuongDan.html) bằng trình duyệt, nhấn **Ctrl+P** để lưu thành PDF.
+>
+> 🖥 **Xem thử giao diện không cần board:** mở [`SmartLock_preview.html`](SmartLock_preview.html). Trang này mô phỏng ESP32 ngay trong trình duyệt theo đúng luật của code (PIN mặc định `1234`, sai 3 lần bị tạm khóa, đổi PIN…). Thêm `?screen` vào cuối địa chỉ để xem chế độ `/screen`.
 
 ---
 
 ## Mục lục
 
+- [Cải tiến so với bản lần 1](#-cải-tiến-so-với-bản-lần-1)
+- [AI nhận diện khuôn mặt](#-ai-nhận-diện-khuôn-mặt)
 - [Tính năng](#-tính-năng)
 - [Cấu trúc thư mục](#-cấu-trúc-thư-mục)
 - [Linh kiện](#-linh-kiện)
 - [Nối dây trên breadboard](#-nối-dây-trên-breadboard)
 - [Cắm dây từng bước](#-cắm-dây-từng-bước)
 - [Cài đặt & nạp code](#-cài-đặt--nạp-code)
+- [Chạy trên Wokwi](#-chạy-trên-wokwi)
 - [Sử dụng](#-sử-dụng)
 - [Cơ chế quét của PIR](#-cơ-chế-quét-của-pir)
 - [Cấu hình](#-cấu-hình)
 - [Web API](#-web-api)
 - [Bảo mật & xử lý chuỗi](#-bảo-mật--xử-lý-chuỗi)
+- [Kiểm thử tự động trên máy tính](#-kiểm-thử-tự-động-trên-máy-tính)
 - [Kiểm thử nhanh](#-kiểm-thử-nhanh)
 - [Xử lý lỗi thường gặp](#-xử-lý-lỗi-thường-gặp)
 - [Hạn chế & hướng phát triển](#-hạn-chế--hướng-phát-triển)
 
 ---
+
+## 🚀 Cải tiến so với bản lần 1
+
+Rà lại hồ sơ lần 1 (file `smartlock.ino` đã nộp, bản Wokwi, video demo) thấy các vấn đề sau. Bản final sửa hết và gộp về **một mã nguồn duy nhất**.
+
+| # | Vấn đề ở bản lần 1 | Bản final |
+|---|---|---|
+| 1 | **Nhập sai PIN cũ ở `/changepin` không bị tính là lần sai**: dò được PIN 4 số qua đường đổi PIN trong khoảng 8–17 phút mà không bị chặn | PIN cũ sai tính là 1 lần sai, dùng chung bộ đếm với `/unlock` |
+| 2 | Số lần sai và trạng thái tạm khóa chỉ nằm trong RAM: rút điện là thử tiếp được | Lưu vào flash (NVS). Khởi động lại khi đang tạm khóa thì bị tạm khóa lại từ đầu |
+| 3 | PIN lưu dạng chữ thường trong flash | Chỉ lưu `SHA-256(salt + PIN)`, salt 16 byte ngẫu nhiên, lặp 1000 vòng. Board đang chạy bản cũ tự chuyển PIN sang dạng băm |
+| 4 | So sánh chuỗi thoát sớm khi khác độ dài | So 2 mã băm 32 byte bằng XOR, không lộ độ dài PIN |
+| 5 | Tạm khóa luôn 30 giây | Tăng dần 30s → 60s → 120s → 240s → 480s, về 30s sau khi nhập đúng |
+| 6 | Cho giữ PIN mặc định, cho đặt PIN dễ đoán | Từ chối `0000`, `1111`, `1234`, `4321`, `345678`…; PIN mới phải khác PIN cũ; web cảnh báo khi còn dùng PIN mặc định |
+| 7 | Nháy LED bằng `delay()` (0.5–0.7 giây), web và nút bị treo trong lúc nháy | Nháy theo `millis()` trong `updateLeds()`, không chặn |
+| 8 | JSON ghép chuỗi thô, nhật ký vẽ bằng `innerHTML` | `jsonStr()` escape chuỗi, nhật ký vẽ bằng `textContent` |
+| 9 | Hai bản code lệch nhau (file nộp: PIR "đứng 8 giây", giao diện cũ; Wokwi/video: PIR "3 lần trong 15 giây", giao diện mới) | Một bản duy nhất, theo bản chạy trong video |
+| 10 | Wokwi cắm **ngược cực LED vàng** (LED vàng không bao giờ sáng), điện trở 1kΩ | Sửa cực, điện trở 220Ω khớp mạch thật |
+| 11 | In trạng thái PIR ra Serial mỗi 500ms | Chỉ in khi bật `DEBUG_PIR` |
+| 12 | Chống dội nút nhận ngay sườn đầu: xung nhiễu 5ms trên dây nút EXIT cũng mở cửa (tìm ra khi chạy kiểm thử tự động) | Tín hiệu phải giữ yên đủ 50ms mới tính là một lần bấm |
+| 13 | Chỉ mở bằng PIN | **Thêm AI nhận diện khuôn mặt** qua ESP32-CAM + máy chủ AI, kết quả ký HMAC (xem mục dưới) |
+
+Giao diện web thêm: dòng "Còn N lần thử", đếm ngược dạng phút:giây khi bị tạm khóa lâu, chấm "Trực tuyến / Mất kết nối", ô nhập chữ 16px (iPhone không tự phóng to), nút cao tối thiểu 46px.
+
+Bản final đã biên dịch bằng Arduino CLI với esp32 core **3.3.12**, bật `--warnings all`, không có cảnh báo: code khóa chiếm **73%** flash, **14%** RAM; code ESP32-CAM (board AI Thinker ESP32-CAM) chiếm **32%** flash, **18%** RAM.
+
+## 🤖 AI nhận diện khuôn mặt
+
+```
+ESP32-CAM 192.168.4.50 ──ảnh JPEG──► Máy chủ AI (laptop) ──kết quả ký HMAC──► Khóa ESP32 192.168.4.1
+     (chỉ chụp ảnh)                  YuNet tìm mặt                          kiểm chữ ký
+                                     SFace → vector 128 chiều               mở cửa / báo động
+                                     cosine ≥ 0.363 = người quen
+```
+
+Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần router hay Internet. AI chạy trên laptop chứ không chạy trên ESP32-CAM vì mô hình SFace ~37MB lớn hơn nhiều so với bộ nhớ của ESP32-CAM, và ví dụ camera của esp32 core 3.x không còn mã nhận diện mặt.
+
+**Luồng nhận diện:** máy chủ AI lấy ảnh mỗi 0.3 giây → YuNet tìm mặt + 5 điểm mốc → căn thẳng, cắt 112×112 → SFace tính vector 128 chiều → so cosine với người đã đăng ký. Cùng một người ở **3 ảnh liên tiếp** mới báo mở; người lạ ở **5 ảnh liên tiếp** mới báo người lạ.
+
+**Báo kết quả an toàn:** máy chủ AI xin khóa một nonce 128 bit (`GET /face/nonce`, sống 10 giây, dùng 1 lần), gửi `POST /face` kèm `sig = HMAC-SHA256(FACE_SECRET, nonce|event|name)`. Khóa tự tính lại và so thời gian cố định. Không có bí mật thì không ký được; gửi lại gói cũ thì nonce đã bị xóa.
+
+| Hằng số (`smartlock.ino`) | Mặc định | Ý nghĩa |
+|---|---|---|
+| `USE_FACE_AI` | `true` | Tắt/bật các đường `/face*` |
+| `FACE_SECRET` | `"nhom08-doi-chuoi-bi-mat-nay"` | Phải giống `lock_secret` trong `ai_server/config.json`. **Đổi trước khi dùng thật** |
+| `FACE_2FA` | `false` | `true`: nhận diện đúng rồi phải nhập đúng PIN trong 30 giây (xác thực 2 lớp) |
+| `FACE_UNKNOWN_ALARM` | `3` | Người lạ 3 lần trong 60 giây (cửa đang khóa) thì báo động |
+
+**Chạy:**
+
+1. Nạp `SmartLockCam/SmartLockCam.ino` cho ESP32-CAM (board **AI Thinker ESP32-CAM**, nạp qua đế ESP32-CAM-MB). Cấp điện vào chân **5V** và **GND** từ thanh nguồn breadboard (không dùng chân `VCC`/`3V3`), hoặc để trên đế MB và cắm cáp micro USB riêng. Thử: `http://192.168.4.50/?key=nhom08-cam-key`.
+2. Laptop vào WiFi `SmartLock-ESP32`, rồi:
+   ```bash
+   cd ai_server
+   pip install -r requirements.txt
+   python face_ai.py enroll-cam --name Duy      # nhìn camera tới khi đủ 15 ảnh; lặp lại cho từng người
+   python face_ai.py run --show                 # chạy liên tục, mở cửa sổ xem camera
+   ```
+   Có ảnh sẵn thì đặt vào `ai_server/faces/<Tên>/` rồi chạy `python face_ai.py enroll`. Thử 1 ảnh: `python face_ai.py check anh.jpg`.
+
+**Đã chạy thử trên máy tính** (camera giả + khóa giả, ảnh mẫu của OpenCV có xoay/đổi sáng): người đã đăng ký đạt cosine 0.867–0.964 (6/6 đúng), người lạ 0.110–0.171 (8/8 đúng); gói tin phát lại, sai chữ ký, đổi tên, tên chứa HTML đều bị từ chối; HMAC của C++ và Python khớp nhau; tốc độ ~35ms/ảnh 640×480 trên Core i5-1035G1. **Chưa chạy trên ESP32-CAM thật.**
 
 ## ✨ Tính năng
 
@@ -37,20 +113,45 @@ ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng th�
 | Màn hình trên Web (thay OLED) | Màn hình ảo hiện LOCKED / OPEN / WAIT / ALARM, thông báo, trạng thái người và báo động. Trang `/screen` hiển thị toàn màn hình để gắn điện thoại hoặc tablet cũ ở cửa |
 | Mở / khóa bằng relay | Relay kênh 1 là chốt khóa. Tự khóa lại sau 5 giây |
 | Còi + LED báo trạng thái | LED xanh nháy khi PIN đúng, LED đỏ nháy khi sai. Khi báo động: còi kêu "bíp - bíp", LED đỏ + LED vàng nháy nhanh |
-| Chống dò mật khẩu | Sai 3 lần thì tạm khóa 30 giây và báo động 15 giây (còi kêu, relay kênh 2 bật) |
-| Đổi PIN | Phải nhập đúng PIN cũ. PIN lưu trong flash nên mất điện không mất |
+| Chống dò mật khẩu | Sai 3 lần (ở bàn phím hoặc ô PIN cũ) thì tạm khóa, thời gian tăng dần tới 8 phút, kèm báo động 15 giây. Rút điện không xóa được bộ đếm |
+| PIN băm có salt | Flash chỉ chứa salt + SHA-256, không có PIN gốc |
+| Đổi PIN | Phải nhập đúng PIN cũ, PIN mới không được dễ đoán. Mất điện không mất |
 | Nhật ký | 8 sự kiện gần nhất hiển thị trên web và in ra Serial |
 | *(Tùy chọn)* Nút EXIT / LOCK | EXIT mở cửa từ trong nhà. LOCK khóa ngay và tắt báo động |
 | *(Tùy chọn)* Còi buzzer | Kêu "bíp - bíp" khi báo động (chân D25) |
-| *(Tùy chọn)* Cảm biến người | PIR phát hiện người: LED vàng sáng, hiện "Mời nhập mã PIN...". Cửa đang khóa mà người đứng quá `PIR_ALARM_DELAY_MS` (mặc định 8 giây) thì báo động |
+| **AI nhận diện khuôn mặt** | ESP32-CAM + máy chủ AI: người quen nhìn camera là mở (hoặc mặt + PIN), người lạ 3 lần/60 giây thì báo động. Web có ô "🤖 Camera AI" |
+| *(Tùy chọn)* Cảm biến người | PIR phát hiện người: LED vàng sáng, hiện "Mời nhập mã PIN...". Cửa đang khóa mà PIR bắt được 3 lần chuyển động trong 15 giây thì báo động |
 
 ## 📁 Cấu trúc thư mục
 
 ```
 .
 ├── SmartLock/
-│   └── smartlock.ino            # Mã nguồn Arduino cho ESP32 (không cần thư viện ngoài)
-├── SmartLock_HuongDan.html      # Tài liệu hướng dẫn đầy đủ (xuất được PDF)
+│   └── smartlock.ino            # Mã nguồn Arduino cho khóa ESP32 (không cần thư viện ngoài)
+├── SmartLockCam/
+│   └── SmartLockCam.ino         # Mã nguồn ESP32-CAM: vào WiFi của khóa, cho lấy ảnh /capture
+├── ai_server/
+│   ├── face_ai.py               # Máy chủ AI: enroll / enroll-cam / check / run
+│   ├── config.json              # Địa chỉ camera, khóa, chuỗi bí mật, ngưỡng
+│   ├── requirements.txt         # opencv-python, numpy, requests
+│   ├── download_models.py       # Tải lại mô hình nếu mất
+│   ├── models/                  # YuNet + SFace (OpenCV Zoo)
+│   └── faces/                   # Ảnh đăng ký: faces/<Tên>/*.jpg
+├── wokwi/
+│   ├── sketch.ino               # Cùng mã nguồn, bật #define WOKWI_SIM (mạng Wokwi-GUEST, lệnh face)
+│   ├── kiem_tra_noi_day.py      # Kiểm tra sơ đồ Wokwi khớp chân trong code (python3, không cần thư viện)
+│   ├── diagram.json             # Sơ đồ Wokwi đã sửa cực LED vàng, trở 220Ω
+│   └── wokwi-project.txt
+├── kiem_thu/                    # Kiểm thử tự động trên máy tính: chạy chính smartlock.ino với bộ giả Arduino
+│   ├── chay_tat_ca.sh           # Chạy tất cả (Linux/WSL: python3, g++, libssl-dev)
+│   ├── test_firmware.py         # 91 kiểm tra logic khóa
+│   ├── cam_test.cpp             # 17 kiểm tra firmware ESP32-CAM
+│   ├── ui_real.js + bridge.py   # 38 kiểm tra giao diện web thật trong trình duyệt
+│   └── harness.cpp, build.sh, mock/, mock_cam/
+├── SmartLock_HuongDan.html      # Tài liệu hướng dẫn + báo cáo cải tiến (xuất được PDF)
+├── SmartLock_preview.html       # Xem thử giao diện web, mô phỏng trong trình duyệt (có nút giả lập camera AI)
+├── SmartLock_MoTa_HeThong.pdf   # Mô tả hệ thống (bản in của hướng dẫn, không gồm phụ lục mã nguồn)
+├── Bao_cao_IOT_Nhom08_final.docx / .pdf   # Báo cáo bài tập lớn
 └── README.md
 ```
 
@@ -68,7 +169,9 @@ ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng th�
 | LED vàng + điện trở 220Ω | tùy chọn | 1 + 1 | Có người, đang tạm khóa |
 | Nút nhấn | tùy chọn | 2 | EXIT, LOCK |
 | Còi buzzer (loại nhỏ, ≤ 20mA) | tùy chọn | 1 | Kêu "bíp - bíp" khi báo động |
-| PIR HC-SR501 | tùy chọn | 1 | Phát hiện người, báo động khi đứng lâu trước cửa đang khóa |
+| PIR HC-SR501 | tùy chọn | 1 | Phát hiện người lảng vảng trước cửa đang khóa |
+| ESP32-CAM AI-Thinker (OV2640) + đế nạp ESP32-CAM-MB | AI | 1 | Chụp ảnh khuôn mặt trước cửa |
+| Laptop chạy Python 3.9+ | AI | 1 | Máy chủ AI nhận diện khuôn mặt |
 
 Không dùng: OLED, DHT11, quang trở, chiết áp.
 
@@ -77,10 +180,10 @@ Không dùng: OLED, DHT11, quang trở, chiết áp.
 ### Cách bố trí
 
 1. **Cắm ESP32**: cắm ESP32 vắt ngang rãnh giữa breadboard, mỗi hàng chân nằm một bên. ESP32 DevKit V1 khá rộng, nếu một bên chỉ còn 1 lỗ trống thì ghép 2 breadboard cạnh nhau, mỗi hàng chân ESP32 cắm lên một board.
-2. **LED + điện trở**: cắm điện trở 220Ω từ hàng của chân GPIO sang một hàng trống, cắm **chân dài (+)** của LED vào hàng đó, **chân ngắn (−)** sang hàng của chân GND phụ (hoặc nối dây M-M về chân đó). Không cần xoắn hay quấn băng dính.
+2. **LED + điện trở**: cắm điện trở 220Ω từ hàng của chân GPIO sang một hàng trống, cắm **chân dài (+)** của LED vào hàng đó, **chân ngắn (−)** sang hàng của chân GND phụ (hoặc nối dây M-M về chân đó).
 3. **GND phụ**: ESP32 chỉ có 2 chân GND, nên code đặt thêm một số GPIO ở mức `LOW` để làm GND riêng cho từng LED, nút nhấn và PIR. Cách này chỉ dùng cho tải dưới 20mA: LED khoảng 6mA, nút khoảng 0.07mA, PIR dưới 0.1mA. **Không** dùng cho relay hay còi (còi nối vào GND thật).
 4. **Thanh nguồn**: kéo chân **VIN** ra thanh `+` và chân **GND** ra thanh `−` của breadboard. Relay và PIR cùng lấy nguồn 5V từ thanh `+`, relay và còi lấy GND từ thanh `−`.
-5. **Nút nhấn**: cắm nút vắt ngang rãnh giữa (hoặc vào một vùng trống), dùng 2 chân **chéo nhau** nối tới GPIO và GND phụ.
+5. **Nút nhấn**: cắm nút vắt ngang rãnh giữa, dùng 2 chân **chéo nhau** nối tới GPIO và GND phụ.
 
 ### Sơ đồ chân (ESP32 DevKit V1 30 chân, mặt chip quay lên, USB quay xuống)
 
@@ -128,14 +231,14 @@ Quy tắc: linh kiện có chân trần (LED, điện trở, nút, còi) cắm t
 
 | Bước | Việc làm | Kiểm tra |
 |---|---|---|
-| 0 | Cắm ESP32 lên breadboard, mặt chip lên, USB quay về phía mình. Nạp code, mở web | Web hiện `LOCKED` |
+| 0 | Cắm ESP32 lên breadboard, mặt chip lên, USB quay về phía mình. Nạp code, mở web | Web hiện `LOCKED` và khung vàng "đang dùng PIN mặc định" |
 | 1 | **LED đỏ**: D23 → điện trở 220Ω → chân dài, chân ngắn → D22 | LED đỏ sáng. Nhập sai PIN thì nháy 3 lần |
 | 2 | **LED xanh**: D18 → điện trở 220Ω → chân dài, chân ngắn → D19 | Nhập `1234` thì LED xanh nháy rồi sáng, sau 5 giây tắt |
 | 3 | **Relay**: VCC → thanh + (VIN), GND → thanh − (GND), IN1 → D26, IN2 → D27 | Mở khóa thì relay 1 kêu "tách". Sai 3 lần thì relay 2 đóng 15 giây. **Đủ đề bài** 🎉 |
-| 4 | *(tùy chọn)* **LED vàng**: D17 (+) / D16 (−) | Sáng khi có người hoặc trong lúc tạm khóa |
+| 4 | *(tùy chọn)* **LED vàng**: D17 (+) / D16 (−), chú ý đúng cực | Sáng khi có người hoặc trong lúc tạm khóa |
 | 5 | *(tùy chọn)* **Nút**: EXIT → D32 / D33, LOCK → D13 / D14 (chân chéo) | EXIT mở khóa. LOCK khóa và tắt báo động |
 | 6 | *(tùy chọn)* **Còi buzzer**: (+) → D25, (−) → thanh − (GND) | Nhập sai 3 lần thì còi kêu "bíp - bíp" trong lúc báo động |
-| 7 | *(tùy chọn)* **PIR**: VCC → thanh + (VIN), GND → D4, OUT → D35 | Chờ 60 giây, vẫy tay thì LED vàng sáng, web hiện "Có người". Đang khóa mà đứng lâu (quá `PIR_ALARM_DELAY_MS`) thì báo động |
+| 7 | *(tùy chọn)* **PIR**: VCC → thanh + (VIN), GND → D4, OUT → D35 | Sau 30 giây khởi động, vẫy tay thì LED vàng sáng. Đang khóa mà vẫy 3 lần trong 15 giây thì báo động |
 | 8 | Rà lại toàn bộ breadboard | Không có chân linh kiện nào cắm nhầm hàng hoặc chạm sang hàng bên cạnh |
 
 > ⚠️ Các lỗ trong cùng một hàng 5 lỗ được nối thông với nhau, đừng cắm 2 chân của cùng một linh kiện vào cùng hàng. Còi nối vào GND thật. Không cắm vào TX0/RX0/D12.
@@ -147,72 +250,113 @@ Quy tắc: linh kiện có chân trần (LED, điện trở, nút, còi) cắm t
    ```
    https://espressif.github.io/arduino-esp32/package_esp32_index.json
    ```
-3. Vào *Boards Manager*, cài **esp32** của **Espressif Systems**. **Không cần cài thư viện nào.**
+3. Vào *Boards Manager*, cài **esp32** của **Espressif Systems**. **Không cần cài thư viện nào** (`WiFi`, `WebServer`, `Preferences`, `mbedtls` có sẵn trong gói board).
 4. Mở `SmartLock/smartlock.ino`, chọn board **ESP32 Dev Module** và chọn đúng cổng.
 5. Bấm **Upload**. Nếu báo lỗi `Failed to connect`, hãy giữ nút **BOOT** cho đến khi thấy chữ `Writing...`.
 6. Mở Serial Monitor ở **115200 baud** rồi bấm **EN**.
 
 Driver: Windows cần cài CP210x hoặc CH340. Linux chạy lệnh `sudo usermod -aG dialout $USER` rồi đăng nhập lại.
 
-Code đã được biên dịch thử với esp32 core **3.3.12**, không có cảnh báo, chiếm khoảng 71% flash.
+**Board đã nạp bản lần 1:** không cần xóa flash. Lần khởi động đầu, code tự băm PIN cũ và xóa bản chữ thường; PIN vẫn giữ nguyên.
+
+## 🧪 Chạy trên Wokwi
+
+Dự án của nhóm: <https://wokwi.com/projects/478884353482184705>. Mở dự án, dán đè `wokwi/sketch.ino` và `wokwi/diagram.json` của bản final rồi bấm ▶. `sketch.ino` giống hệt `SmartLock/smartlock.ino`, chỉ bật dòng `#define WOKWI_SIM`.
+
+**Giới hạn của Wokwi** (theo docs.wokwi.com): ESP32 mô phỏng chỉ có mạng `Wokwi-GUEST`; mở web của ESP32 cần Private Gateway (tài khoản trả phí, vào `http://localhost:9080`); không có ESP32-CAM. Vì vậy thử bằng **lệnh trong Serial Monitor**:
+
+| Lệnh | Tác dụng |
+|---|---|
+| `pin 1234` | Nhập PIN như trên web |
+| `lock` | Khóa ngay |
+| `doipin 1234 2580` | Đổi PIN |
+| `status` | In trạng thái khóa, tạm khóa, số lần sai, báo động, PIR, camera AI |
+| `face Duy` / `face ?` | *(chỉ bản Wokwi)* giả lập máy chủ AI nhận ra Duy / thấy người lạ |
+
+Nút EXIT/LOCK, PIR (*Simulate motion*), LED, còi, relay thử trực tiếp trên Wokwi. Bản Wokwi chỉ chờ PIR 5 giây.
+
+### Kiểm tra nối dây tự động
+
+```bash
+python wokwi/kiem_tra_noi_day.py          # thêm --bang để in danh sách dây
+```
+
+Script đọc `diagram.json` + hằng số chân trong `sketch.ino`, dựng mạng nối theo quy tắc breadboard và cấu tạo nút nhấn, rồi kiểm từng linh kiện (đúng chân, đúng cực LED, có trở 220Ω, nguồn 5V cho relay/PIR, còi đúng cực, không chập). Sơ đồ bản final: **9 đúng, 0 sai → ĐẠT**. Sơ đồ Wokwi lần 1: 4 lỗi (LED vàng ngược cực, 2 trở 1kΩ).
+
+### Lắp mạch thật giống hệt Wokwi (từng lỗ breadboard)
+
+ESP32 đặt cạnh breadboard, nối vào lỗ bằng dây M-F. Cột 1–63, hàng a–e nửa trên, f–j nửa dưới.
+
+| Linh kiện | Chân linh kiện cắm vào lỗ | Dây tới ESP32 |
+|---|---|---|
+| LED đỏ | C (−) **56b** · A (+) **57b** · trở 220Ω **57c↔63c** | **63e→D23** · **56e→D22** |
+| LED xanh | C (−) **48b** · A (+) **49b** · trở 220Ω **49c↔55c** | **55e→D18** · **48e→D19** |
+| LED vàng | C (−) **40b** · A (+) **41b** · trở 220Ω **41c↔47c** | **47e→D17** · **40e→D16** |
+| Nút LOCK | vắt qua rãnh giữa: **13c, 15c, 13h, 15h** | **15a→D13** · **13j→D14** |
+| Nút EXIT | vắt qua rãnh giữa: **22c, 24c, 22h, 24h** | **22j→D32** · **24a→D33** |
+| Còi | (−) **35a** · (+) **36a** | (+)→**D25** · (−)→**GND** |
+| Relay 1 / Relay 2 | VCC **1d** / **1c** · GND **4d** / **4c** | IN→**D26** / IN→**D27** · **1e→5V/VIN** · **4e→GND** |
+| PIR | không cắm breadboard | VCC→**5V/VIN** · GND→**D4** · OUT→**D35** |
+
+Nút nhấn nối 2 chân **chéo nhau** (cột 15 nửa trên với cột 13 nửa dưới) nên xoay nút 90° vẫn đúng.
 
 ## 📱 Sử dụng
 
 1. Trên điện thoại, kết nối WiFi **`SmartLock-ESP32`**, mật khẩu **`12345678`**. Nên tắt 4G.
-2. Mở **http://192.168.4.1** để thấy màn hình ảo và bàn phím. Nhập PIN mặc định **`1234`**.
+2. Mở **http://192.168.4.1** để thấy màn hình ảo và bàn phím. Lần đầu nhập PIN mặc định **`1234`**, rồi **đổi PIN ngay** ở mục "Đổi mã PIN".
 3. *(Tùy chọn)* Trên một điện thoại hoặc tablet thứ 2 gắn ở cửa, mở **http://192.168.4.1/screen** để làm màn hình hiển thị (thay OLED).
 
 | Trạng thái | LED đỏ | LED xanh | LED vàng | Còi | Relay 1 | Relay 2 | Màn hình web |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|
 | Đang khóa | Sáng | Tắt | Tắt | Tắt | Ngắt | Ngắt | LOCKED |
 | PIN đúng | Tắt | Nháy → sáng | — | Tắt | Đóng | Ngắt | OPEN · Mời vào! |
-| PIN sai | Nháy 3 lần | Tắt | — | Tắt | Ngắt | Ngắt | Sai PIN! 1/3 |
-| Tạm khóa | Nháy chậm | Tắt | Sáng | Tắt | Ngắt | — | WAIT 25s |
+| PIN sai | Nháy 3 lần | Tắt | — | Tắt | Ngắt | Ngắt | Sai PIN! 1/3 · Còn 2 lần thử |
+| Tạm khóa (30s → 8 phút) | Nháy chậm | Tắt | Sáng | Tắt | Ngắt | — | WAIT 25s / WAIT 1:59 |
 | Báo động | **Nháy nhanh** | Tắt | **Nháy nhanh** | **Bíp - bíp** | Ngắt | **Đóng** | ! ALARM ! |
 
 **Tắt báo động:** nhập đúng PIN, bấm nút EXIT (mở cửa) hoặc nút LOCK, hoặc chờ báo động tự tắt sau 15 giây. Nút "Khóa ngay" trên web **không** tắt được báo động.
 
 ## 👁 Cơ chế quét của PIR
 
-**Phần cứng (HC-SR501).** Cảm biến đo sự thay đổi tia hồng ngoại do thân nhiệt người di chuyển. Khi thấy chuyển động, chân OUT lên `HIGH` (3.3V) và giữ trong khoảng thời gian chỉnh bằng biến trở **Tx**, xong thì về `LOW`. Biến trở **Sx** chỉnh độ nhạy (tầm xa). Nếu người vẫn còn cử động trong lúc OUT đang `HIGH` thì cảm biến giữ `HIGH` tiếp (chế độ lặp lại, jumper ở vị trí H). Vừa cấp nguồn, PIR cần khoảng 30–60 giây để ổn định, trong lúc đó OUT có thể bật tắt lung tung.
+**Phần cứng (HC-SR501).** Cảm biến đo sự thay đổi tia hồng ngoại do thân nhiệt người di chuyển. Khi thấy chuyển động, chân OUT lên `HIGH` (3.3V) và giữ trong khoảng thời gian chỉnh bằng biến trở **Tx**, xong thì về `LOW`. Biến trở **Sx** chỉnh độ nhạy (tầm xa). Vừa cấp nguồn, PIR cần khoảng 30–60 giây để ổn định, trong lúc đó OUT có thể bật tắt lung tung.
 
-**Phần mềm.** `loop()` chạy liên tục và mỗi vòng gọi `readSensors()` một lần, tức là ESP32 đọc chân D35 hàng trăm lần mỗi giây (polling, không dùng ngắt):
+**Phần mềm.** `loop()` gọi `readSensors()` mỗi vòng, tức là ESP32 đọc chân D35 hàng trăm lần mỗi giây (polling, không dùng ngắt):
 
 ```
-đọc D35 ──► HIGH và lần trước chưa có người? ──► có: motionSince = bây giờ, ghi log "Phát hiện người trước cửa"
-        └─► motion = trạng thái vừa đọc (HIGH = có người, LOW = không có ai)
+30 giây đầu sau khi cấp điện ──► bỏ qua PIR (PIR_WARMUP_MS)
 
-nếu  motion  &&  cửa đang khóa  &&  chưa báo động  &&  không trong thời gian tạm khóa
-     &&  bây giờ − motionSince ≥ PIR_ALARM_DELAY_MS (8 giây)
-  ──► BÁO ĐỘNG 15 giây, motionSince = bây giờ
+đọc D35 ──► vừa chuyển LOW → HIGH?
+              └─ có: nếu chưa có cửa sổ theo dõi (hoặc cửa sổ cũ quá 15 giây) thì mở cửa sổ mới, đếm = 0
+                     đếm += 1, ghi log "PIR: phát hiện lần N", LED vàng sáng
+                     nếu đếm ≥ 3 và cửa đang khóa, chưa báo động, không trong lúc tạm khóa
+                       ──► BÁO ĐỘNG 15 giây, xóa bộ đếm
+
+cửa sổ theo dõi đã quá 15 giây ──► xóa bộ đếm, ghi log "PIR: hết thời gian theo dõi"
 ```
 
-1. **Phát hiện người**: lúc OUT chuyển từ `LOW` sang `HIGH`, code ghi lại mốc thời gian `motionSince`. LED vàng sáng, web hiện "🚶 Có người" và "Mời nhập mã PIN...".
-2. **Đếm thời gian đứng**: miễn là OUT còn `HIGH` thì `motion` vẫn là `true` và thời gian tính từ `motionSince` cứ tăng lên. Chỉ cần OUT về `LOW` (người đi khỏi, hoặc hết thời gian Tx mà không còn cử động) là `motion = false`. Lần `HIGH` sau sẽ đếm lại từ 0.
-3. **Báo động**: cửa đang khóa mà OUT giữ `HIGH` liên tục đủ `PIR_ALARM_DELAY_MS` thì bật báo động: còi kêu, LED đỏ và LED vàng nháy nhanh, relay 2 đóng. Mốc `motionSince` được đặt lại tại thời điểm này.
-4. **Khi nào không báo động**: cửa đang mở, đang báo động, hoặc đang tạm khóa vì sai PIN. Lúc này PIR vẫn được đọc và vẫn hiện "Có người", chỉ không kích báo động.
-
-Hệ quả cần biết:
-- Báo động kéo dài 15 giây, lâu hơn 8 giây chờ. Vì vậy nếu sau khi báo động tắt người vẫn đứng đó (OUT vẫn `HIGH`) thì báo động bật lại ngay. Muốn dừng hẳn thì nhập đúng PIN hoặc bấm EXIT để mở cửa.
-- Thời gian OUT giữ `HIGH` (Tx) cũng được tính là "đang đứng". Vặn Tx quá lớn thì người chỉ đi ngang qua cũng có thể gây báo động. Nên vặn Tx hết ngược chiều kim đồng hồ (khoảng 3 giây).
-- Code không bỏ qua giai đoạn PIR khởi động, nên sau khi cấp nguồn hãy chờ khoảng 60 giây rồi mới thử.
+Vì sao đếm số lần chứ không đo "HIGH liên tục bao lâu" như bản file nộp lần 1: OUT tự giữ `HIGH` theo Tx, nên vặn Tx lớn thì người đi ngang qua cũng bị tính là "đứng lâu". Đếm sườn LOW → HIGH phân biệt được người đi ngang (1 lần) với người lảng vảng trước cửa (nhiều lần). Giữa 2 lần vẫy phải đủ lâu để OUT kịp về `LOW` (vặn Tx hết ngược chiều kim đồng hồ, khoảng 3 giây).
 
 ## ⚙️ Cấu hình
 
-Các hằng số ở đầu file `SmartLock.ino`:
+Các hằng số ở đầu file `smartlock.ino`:
 
 | Hằng số | Mặc định | Ý nghĩa |
 |---|---|---|
 | `AP_SSID` / `AP_PASS` | `SmartLock-ESP32` / `12345678` | Tên và mật khẩu WiFi do ESP32 phát |
-| `DEFAULT_PIN` | `"1234"` | PIN dùng lần đầu |
+| `DEFAULT_PIN` | `"1234"` | PIN dùng lần đầu (web cảnh báo cho tới khi đổi) |
 | `USE_PIR` | `true` | Đổi thành `false` nếu không lắp PIR |
+| `DEBUG_PIR` | `false` | `true` để in trạng thái PIR ra Serial mỗi 500ms |
 | `RELAY_ACTIVE_LOW` | `true` | Đổi thành `false` nếu relay hoạt động ngược |
 | `GND_PINS[]` | `22, 19, 16, 33, 14, 4` | Các chân làm GND phụ |
 | `MAX_FAILS` | `3` | Số lần được nhập sai trước khi tạm khóa |
-| `LOCKOUT_MS` | `30000` | Thời gian tạm khóa (ms) |
+| `LOCKOUT_MS` | `30000` | Thời gian tạm khóa lần đầu (ms) |
+| `LOCKOUT_MAX_DOUBLINGS` | `4` | Số lần nhân đôi tối đa: 30s × 2⁴ = 480s |
 | `AUTO_LOCK_MS` | `5000` | Thời gian chờ trước khi tự khóa lại (ms) |
 | `ALARM_MS` | `15000` | Thời gian báo động (ms) |
-| `PIR_ALARM_DELAY_MS` | `8000` | Người đứng liên tục trước cửa đang khóa quá thời gian này thì báo động (ms). Đặt `0` để báo động ngay |
+| `PIR_WINDOW_MS` | `15000` | Cửa sổ đếm chuyển động của PIR (ms) |
+| `PIR_REQUIRED_DETECTIONS` | `3` | Số lần chuyển động trong cửa sổ để báo động |
+| `PIR_WARMUP_MS` | `30000` | Bỏ qua PIR lúc mới cấp điện (bản `WOKWI_SIM`: `5000`) |
+| `PIN_HASH_ROUNDS` | `1000` | Số vòng băm SHA-256 |
 | `BUZZER_FREQ` | `2000` | Tần số còi (Hz) |
 | `SCREEN_MSG_MS` | `4000` | Thời gian thông báo ngắn hiện trên màn hình web (ms) |
 
@@ -225,13 +369,16 @@ Các hằng số ở đầu file `SmartLock.ino`:
 | `/status` | GET | — | Trạng thái dạng JSON |
 | `/unlock` | POST | `pin` | Kiểm tra PIN và mở khóa |
 | `/lock` | POST | — | Khóa ngay (không tắt báo động) |
-| `/changepin` | POST | `old`, `new` | Đổi PIN và lưu vào flash |
+| `/changepin` | POST | `old`, `new` | Đổi PIN; PIN cũ sai tính là 1 lần sai |
+| `/face/nonce` | GET | — | Cấp nonce dùng 1 lần cho máy chủ AI |
+| `/face/ping` | GET | — | Máy chủ AI báo còn hoạt động |
+| `/face` | POST | `event`, `name`, `score`, `sig` | Kết quả nhận diện có chữ ký HMAC |
 
-Ví dụ phản hồi của `/status`:
+Ví dụ phản hồi của `/status` (không bao giờ có PIN hay mã băm):
 
 ```json
-{"locked":true,"lockout":0,"hasPir":true,"motion":false,
- "alarm":false,"msg":"Sai PIN! 1/3","log":["00:01:20 Sai PIN lần 1","00:00:00 Khóa cửa (khởi động)"]}
+{"locked":true,"lockout":0,"fails":1,"maxFails":3,"weakPin":true,"hasPir":true,"motion":false,
+ "alarm":false,"msg":"Sai PIN! 1/3","ai":{"on":true,"online":true,"last":"Duy","ago":12,"need2fa":0},"log":["00:01:20 Sai PIN lần 1 (mở khóa)","00:00:00 Khóa cửa (khởi động)"]}
 ```
 
 ## 🛡 Bảo mật & xử lý chuỗi
@@ -239,17 +386,49 @@ Ví dụ phản hồi của `/status`:
 | Biện pháp | Cách làm | Chống lại |
 |---|---|---|
 | Kiểm tra đầu vào | `isValidPin()`: chỉ nhận 4–8 ký tự, tất cả là chữ số | Dữ liệu rác, chuỗi quá dài |
-| Chuẩn hóa chuỗi | `trim()` trước khi so sánh | Khoảng trắng thừa |
-| So sánh thời gian cố định | `safeEquals()` duyệt hết chuỗi bằng XOR, không dừng sớm ở ký tự sai | Timing attack |
-| Giới hạn số lần thử | Sai 3 lần thì tạm khóa 30 giây và báo động | Brute-force |
+| Chuẩn hóa chuỗi | `trim()` trước khi kiểm tra | Khoảng trắng thừa |
+| Băm PIN có salt | Flash chỉ chứa salt 16 byte + SHA-256 lặp 1000 vòng | Đọc flash lấy PIN |
+| So sánh thời gian cố định | `safeEquals()` XOR đủ 32 byte mã băm, không dừng sớm | Timing attack |
+| Giới hạn số lần thử ở mọi đường vào | `registerFail()` dùng chung cho `/unlock` và `/changepin` | Brute-force qua đường đổi PIN |
+| Tạm khóa tăng dần | 30s → 60s → 120s → 240s → 480s | Brute-force kéo dài |
+| Bộ đếm sai lưu flash | `fails`, `lklv`, `lkon` trong NVS | Rút điện để xóa bộ đếm |
+| Chặn PIN yếu | `isWeakPin()` + cảnh báo PIN mặc định | Đoán PIN trong vài lần đầu |
 | Gửi PIN bằng POST | PIN nằm trong body, không nằm trên URL | Lộ PIN qua lịch sử trình duyệt |
-| Kiểm tra ở server | Chỉ ESP32 biết PIN đúng, `/status` không trả về PIN | Đọc mã nguồn trang web để lấy PIN |
-| Đổi PIN cần PIN cũ | `/changepin` kiểm tra PIN cũ, lần thất bại được ghi nhật ký | Người lạ tự ý đổi PIN |
-| Báo động người lạ | Cửa đang khóa mà PIR phát hiện người đứng lâu thì báo động | Rình trước cửa, đột nhập |
-| Phân quyền tắt báo động | Chỉ PIN đúng hoặc nút LOCK trong nhà tắt được | Kẻ gian vào được WiFi rồi tắt báo động |
+| Kiểm tra ở server | Chỉ ESP32 kiểm tra PIN | Đọc mã nguồn trang web để lấy PIN |
+| Đầu ra an toàn | `jsonStr()` escape chuỗi, web dùng `textContent` | Hỏng JSON, chèn HTML |
+| Báo động người lạ | 3 lần PIR trong 15 giây khi cửa khóa | Rình trước cửa, đột nhập |
+| Phân quyền tắt báo động | Chỉ PIN đúng hoặc nút EXIT/LOCK trong nhà tắt được | Kẻ gian vào được WiFi rồi tắt báo động |
 | Tự khóa lại | Khóa sau 5 giây | Quên khóa cửa |
+| Xác thực kết quả AI | HMAC-SHA256 + nonce 128 bit dùng 1 lần, sống 10 giây | Giả lệnh "mở cửa", phát lại gói tin |
+| Kiểm tra tên từ AI | `isValidName()`: 1–24 ký tự chữ không dấu, số, `_ - .` | Chèn mã vào nhật ký/web |
+| Khóa truy cập camera | ESP32-CAM chỉ trả ảnh khi có `?key=` đúng | Xem trộm camera |
 
-Ước tính: dò hết PIN 4 số mất khoảng **27,8 giờ**, PIN 6 số mất khoảng **115 ngày**.
+Ước tính thời gian dò hết PIN qua `/unlock`:
+
+| PIN | Bản lần 1 | Bản final |
+|---|---|---|
+| 4 số | ≈ 27,8 giờ (và chỉ 8–17 phút nếu đi qua `/changepin`) | ≈ 444 giờ ≈ **18,5 ngày** |
+| 6 số | ≈ 115 ngày | ≈ **1.852 ngày ≈ 5 năm** |
+
+Cách tính bản final: cứ 3 lần sai bị tạm khóa một lần; 4 lần đầu tốn 30 + 60 + 120 + 240 = 450 giây, từ lần thứ 5 mỗi lần 480 giây.
+
+## 🤖 Kiểm thử tự động trên máy tính
+
+Chạy **chính file `smartlock.ino`** trên máy tính với bộ giả Arduino (`kiem_thu/mock/`: `String`, `WebServer`, flash `Preferences` lưu ra file để mô phỏng mất điện, GPIO, `millis()`, `Serial`; SHA-256/HMAC qua OpenSSL), rồi gọi web, gõ lệnh Serial, tua thời gian, bấm nút, tạo xung PIR, khởi động lại và so mức từng chân.
+
+```bash
+sh kiem_thu/chay_tat_ca.sh
+```
+
+| Phần | Kết quả |
+|---|---|
+| Sơ đồ Wokwi (`kiem_tra_noi_day.py`) | 9/9 đạt |
+| Logic firmware khóa (`test_firmware.py`) | 91/91 đạt |
+| Giao diện web thật trong Chrome (`ui_real.js` + `bridge.py`, cả 320/375/768/1280px) | 38/38 đạt |
+| Firmware ESP32-CAM (`cam_test.cpp`) + 16 chân camera so với `camera_pins.h` chính thức | 17/17 đạt, 16/16 khớp |
+| `face_ai.py` thật → firmware khóa thật (chỉ camera giả) | mở cửa cho người đã đăng ký, ghi nhận người lạ |
+
+Kiểm thử này tìm ra và đã sửa lỗi chống dội nút nhấn (mục 12 ở bảng cải tiến). Nó chứng minh logic đúng; dòng điện, độ nhạy PIR, ảnh ESP32-CAM, sóng WiFi vẫn phải thử trên mạch thật.
 
 ## ✅ Kiểm thử nhanh
 
@@ -257,42 +436,56 @@ Ví dụ phản hồi của `/status`:
 |---|---|---|
 | 1 | Nhập `1234` | Relay 1 kêu "tách", LED xanh nháy rồi sáng, web hiện OPEN |
 | 2 | Chờ 5 giây | Tự khóa, LED đỏ sáng |
-| 3 | Nhập sai 3 lần | Tạm khóa 30 giây, còi kêu "bíp - bíp", LED đỏ + LED vàng nháy nhanh, relay 2 đóng, web hiện ! ALARM ! |
-| 4 | Đang khóa, đứng/vẫy tay trước PIR khoảng 8 giây | Báo động PIR: còi kêu, LED nháy nhanh, relay 2 đóng, Serial in "BÁO ĐỘNG: PIR phát hiện người trước cửa" |
-| 5 | Đang báo động, nhập đúng PIN hoặc bấm EXIT/LOCK | Báo động tắt, còi im |
-| 6 | Đang báo động, bấm "Khóa ngay" trên web | Báo động vẫn tiếp tục |
-| 7 | Mở `/screen` trên máy thứ 2, mở khóa trên máy 1 | Máy 2 đổi sang OPEN trong vòng 1 giây |
-| 8 | Đổi PIN thành `5678`, rút điện rồi cắm lại | `5678` mở được, `1234` bị từ chối |
-| 9 | Nhập `12` hoặc đổi PIN mới thành `abcd` | Báo PIN không hợp lệ |
+| 3 | Nhập sai 3 lần | Tạm khóa 30 giây, còi kêu, LED đỏ + LED vàng nháy nhanh, relay 2 đóng, web hiện ! ALARM ! |
+| 4 | Đổi PIN, nhập sai PIN cũ 3 lần | Bị tạm khóa + báo động giống hệt bước 3 |
+| 5 | Đang WAIT, rút điện rồi cắm lại | Vẫn bị tạm khóa |
+| 6 | Sai 3 lần lần nữa sau khi hết tạm khóa | Lần này tạm khóa 60 giây |
+| 7 | Đổi PIN mới thành `1111` hoặc `1234` | Bị từ chối "PIN mới quá dễ đoán" |
+| 8 | Đổi PIN thành `2580`, rút điện rồi cắm lại | `2580` mở được, `1234` bị từ chối, khung cảnh báo PIN mặc định biến mất |
+| 9 | Đang khóa, vẫy tay trước PIR 3 lần trong 15 giây | Báo động PIR |
+| 10 | Đang báo động, bấm "Khóa ngay" trên web | Báo động vẫn tiếp tục |
+| 11 | Thành viên đã đăng ký nhìn vào ESP32-CAM | Cửa mở trong khoảng 1–2 giây, web "Xin chào Duy! Mời vào" |
+| 12 | Người lạ đứng trước camera 3 lần trong 60 giây | Báo động |
+| 13 | `curl` gửi `POST /face` với chữ ký bịa, hoặc gửi lại gói cũ | Bị từ chối, cửa không mở |
 
-Bản đầy đủ 15 kịch bản kiểm thử nằm trong file hướng dẫn HTML.
+Bản đầy đủ 37 kịch bản kiểm thử nằm trong file hướng dẫn HTML và báo cáo.
 
 ## 🧯 Xử lý lỗi thường gặp
 
 | Hiện tượng | Cách sửa |
 |---|---|
 | Máy tính không nhận cổng COM / ttyUSB | Dùng cáp USB có truyền dữ liệu, cài driver CP210x/CH340 |
-| LED không sáng | Kiểm tra chiều LED (chân dài nối phía điện trở), kiểm tra LED và điện trở có nằm đúng hàng breadboard, nạp lại code mới |
-| LED chập chờn khi chạm vào dây | Chân cắm lỏng: cắm sâu lại, đổi sang lỗ khác hoặc thay dây cắm |
+| LED không sáng | Kiểm tra chiều LED (chân dài nối phía điện trở), kiểm tra LED và điện trở có nằm đúng hàng breadboard, nạp lại code |
 | Relay hoạt động ngược | `RELAY_ACTIVE_LOW = false` |
 | Relay không nhả | Rút jumper JD-VCC, nối JD-VCC với 5V và VCC với 3V3 |
-| Báo động liên tục (PIR) | Chưa lắp PIR nhưng `USE_PIR = true` làm chân D35 trôi nổi đọc ngẫu nhiên; hoặc PIR nhạy quá. Chưa lắp thì đặt `USE_PIR = false`, đã lắp thì chờ 60 giây và vặn Tx hết ngược chiều kim đồng hồ |
-| Web báo "Có người" liên tục | Chờ 60 giây cho PIR ổn định, vặn Tx hết ngược chiều kim đồng hồ, kiểm tra cờ `USE_PIR` |
-| Còi không kêu khi báo động | Còi hỏng, cắm ngược chiều, hoặc chưa nạp code có còi. Kiểm tra (+) → D25, (−) → GND thật |
+| Báo động liên tục (PIR) | Chưa lắp PIR thì đặt `USE_PIR = false`; đã lắp thì vặn Sx giảm tầm xa, Tx hết ngược chiều kim đồng hồ |
+| Vẫy tay mà PIR không phản ứng | Chờ hết 30 giây đầu; vẫy cách nhau vài giây để OUT kịp về LOW |
+| Bị tạm khóa tới 8 phút | Đã sai nhiều đợt liên tiếp. Chờ hết thời gian; nhập đúng PIN một lần là về lại 30 giây |
+| Quên PIN | Flash chỉ có mã băm. Bật *Tools → Erase All Flash Before Sketch Upload* rồi nạp lại, PIN về `1234` |
 | Bấm nút không có tác dụng | Dùng 2 chân **chéo nhau** của nút |
 | Web hiện "MẤT KẾT NỐI" | Tắt 4G, kết nối lại WiFi `SmartLock-ESP32`, kiểm tra nguồn ESP32 |
+| LED vàng không sáng trên Wokwi | Dùng `wokwi/diagram.json` của bản final (bản cũ cắm ngược cực) |
+| Web "Camera AI: mất kết nối" | Laptop vào WiFi `SmartLock-ESP32` và chạy `python face_ai.py run` |
+| Khóa báo "Chữ ký sai" dù đúng người | `lock_secret` trong `config.json` phải giống hệt `FACE_SECRET` trong code khóa |
+| Nhận nhầm / không nhận ra | Đủ sáng (bật flash `/flash?on=1`), đăng ký lại 15 ảnh tại đúng chỗ đứng, chỉnh `threshold` |
+| ESP32-CAM khởi động lại liên tục | Nguồn yếu: dùng sạc 5V/2A, dây ngắn |
 
 ## 🚧 Hạn chế & hướng phát triển
 
-**Hạn chế**
-- Dùng HTTP nên dữ liệu không được mã hóa.
-- PIN được lưu dạng chuỗi gốc trong flash.
-- Relay chỉ mô phỏng chốt khóa.
-- Breadboard dễ lỏng chân khi di chuyển, kém bền hơn mạch hàn.
+**Hạn chế còn lại**
+- Dùng HTTP nên PIN gửi đi không được mã hóa trong WiFi của khóa.
+- Mật khẩu WiFi `12345678` nằm trong code, chưa đổi được trên web.
+- PIN chỉ 4–8 chữ số: ai đọc được flash vẫn có thể thử hết tổ hợp trên máy tính, mã băm chỉ làm chậm và không lộ PIN trực tiếp.
+- Bộ đếm sai dùng chung: kẻ gian cố tình nhập sai có thể làm chủ nhà phải chờ tạm khóa (chủ nhà vẫn vào bằng nút EXIT bên trong).
+- Relay chỉ mô phỏng chốt khóa; breadboard dễ lỏng chân khi di chuyển.
+- **AI chưa chống ảnh giả**: giơ ảnh in/ảnh điện thoại của thành viên có thể bị nhận là người thật. Cửa quan trọng nên bật `FACE_2FA = true`.
+- Máy chủ AI cần laptop bật trong WiFi của khóa; tắt laptop thì chỉ còn mở bằng PIN và nút EXIT.
 
 **Hướng phát triển**
-- Hàn lên board đục lỗ hoặc làm PCB để mạch chắc chắn hơn.
-- Gắn còi hoặc đèn chớp 5V vào relay kênh 2 để có âm thanh to hơn, không cần sửa code.
-- Băm PIN bằng SHA-256 có salt (`mbedtls`). Mã hóa đường truyền bằng HTTPS hoặc dùng MQTT qua TLS.
+- Chống ảnh giả: yêu cầu chớp mắt/quay đầu, hoặc camera hồng ngoại/độ sâu.
+- Chạy AI ngay trên ESP32-S3 (có tăng tốc AI) bằng ESP-IDF + esp-who để không cần laptop.
+- HTTPS với chứng chỉ tự ký, hoặc MQTT qua TLS.
+- Đổi mật khẩu WiFi trên web và lưu vào flash.
 - Chế độ STA để ESP32 vào WiFi nhà. Gửi thông báo Telegram khi có báo động. Mã OTP cho khách.
-- Nối relay CH1 với khóa chốt điện 12V (dùng nguồn riêng, mắc thêm diode 1N4007).
+- Nối relay CH1 với khóa chốt điện 12V (dùng nguồn riêng, mắc thêm diode 1N4007); gắn còi/đèn chớp 5V vào relay CH2.
+- Hàn lên board đục lỗ hoặc làm PCB để mạch chắc chắn hơn.

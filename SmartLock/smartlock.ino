@@ -1,26 +1,49 @@
 /*
- * KHÓA CỬA THÔNG MINH - NHẬP PIN TRÊN WEB (ESP32)
+ * KHÓA CỬA THÔNG MINH - NHẬP PIN TRÊN WEB (ESP32) - BẢN CẢI TIẾN (FINAL)
  *   - Relay kênh 1 : chốt khóa cửa (relay đóng = mở khóa)
  *   - Relay kênh 2 : đầu ra báo động (bật trong lúc báo động)
  *   - LED xanh     : đã mở khóa / nháy khi nhập đúng PIN
  *   - LED đỏ       : đang khóa / nháy khi sai PIN / nháy nhanh khi báo động
- *   - LED vàng     : có người trước cửa hoặc đang tạm khóa
+ *   - LED vàng     : có người trước cửa (khi đang khóa) hoặc đang tạm khóa
  *   - CÒI (buzzer) : kêu ngắt quãng khi báo động
  *   - 2 nút nhấn   : EXIT mở từ trong nhà, LOCK khóa ngay + tắt báo động
- *   - PIR HC-SR501 : phát hiện người trước cửa; nếu cửa đang KHÓA mà có người
- *                    đứng quá PIR_ALARM_DELAY_MS thì BÁO ĐỘNG (còi + đèn + relay 2)
+ *   - PIR HC-SR501 : cửa đang KHÓA mà PIR bắt được PIR_REQUIRED_DETECTIONS lần
+ *                    chuyển động trong PIR_WINDOW_MS thì BÁO ĐỘNG (còi + đèn + relay 2)
  *   - Màn hình: hiển thị trên WEB, trang /screen dùng cho điện thoại / tablet gắn ở cửa
+ *
+ * Cải tiến so với bản lần 1:
+ *   1. PIN không còn lưu dạng chữ thường: chỉ lưu SHA-256(salt + PIN) lặp 1000 vòng
+ *   2. Sai PIN ở /changepin cũng bị tính vào số lần sai (trước đây dò PIN qua đây không bị chặn)
+ *   3. Số lần sai và trạng thái tạm khóa lưu vào flash: rút điện không xóa được
+ *   4. Tạm khóa tăng dần 30s → 60s → 120s → 240s → 480s
+ *   5. Từ chối PIN yếu (0000, 1111, 1234, 4321...) và cảnh báo khi còn dùng PIN mặc định
+ *   6. Nháy LED không dùng delay(): web không bị treo trong lúc nháy
+ *   7. Chuỗi JSON được escape, nhật ký hiển thị bằng textContent (chống chèn HTML)
+ *   8. Lệnh qua Serial Monitor (pin / lock / doipin / status) để thử khi không mở được web (Wokwi)
+ *   9. AI NHẬN DIỆN KHUÔN MẶT qua ESP32-CAM:
+ *        ESP32-CAM (file SmartLockCam.ino) vào WiFi của khóa, máy chủ AI (ai_server/face_ai.py)
+ *        lấy ảnh, nhận diện mặt bằng YuNet + SFace rồi báo về khóa qua /face.
+ *        Khóa chỉ tin kết quả có chữ ký HMAC-SHA256(FACE_SECRET, nonce|event|name),
+ *        nonce do khóa cấp, dùng 1 lần, hết hạn sau 10 giây (chống giả mạo + phát lại).
+ *        Người quen -> mở khóa (hoặc chế độ 2 lớp: mặt + PIN). Người lạ 3 lần / 60 giây -> báo động.
  *
  * "GND phụ": mỗi LED / nút nhấn / PIR được nối vào một GPIO đặt mức LOW
  * để làm chân GND riêng (chỉ dùng cho tải dòng nhỏ < 20mA).
- * Còi nối thẳng vào chân GND thật của ESP32 (tải lớn hơn).
+ * Còi và relay nối thẳng vào chân GND thật của ESP32 (tải lớn hơn).
  *
  * Không cần cài thêm thư viện. Board: ESP32 Dev Module
  */
 
+// Bản mô phỏng Wokwi: bỏ dấu // ở dòng dưới (file wokwi/sketch.ino đã bật sẵn).
+// Khi bật: vào mạng Wokwi-GUEST thay vì tự phát WiFi, PIR chỉ chờ 5 giây, có lệnh "face" giả lập camera AI.
+// #define WOKWI_SIM
+
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include "esp_random.h"
+#include "mbedtls/sha256.h"
+#include "mbedtls/md.h"
 
 // ===== WiFi do ESP32 tự phát =====
 const char* AP_SSID = "SmartLock-ESP32";
@@ -49,45 +72,95 @@ const int GND_PINS[] = {
 
 const bool RELAY_ACTIVE_LOW = true;   // đa số module relay kích mức LOW
 const bool USE_PIR          = true;   // đổi thành false nếu không lắp PIR
+const bool DEBUG_PIR        = false;  // true: in trạng thái PIR ra Serial mỗi 500ms
 
 // ===== Thông số =====
 const char* DEFAULT_PIN = "1234";
 const int MAX_FAILS                  = 3;
-const unsigned long LOCKOUT_MS       = 30000;
+const unsigned long LOCKOUT_MS       = 30000;  // lần tạm khóa đầu tiên
+const int LOCKOUT_MAX_DOUBLINGS      = 4;      // 30s → 60s → 120s → 240s → 480s (tối đa)
 const unsigned long AUTO_LOCK_MS     = 5000;
 const unsigned long ALARM_MS         = 15000;
 const unsigned long SCREEN_MSG_MS    = 4000;
-// Cửa đang khóa mà có người đứng trước cửa liên tục quá thời gian này -> báo động
-// (đặt 0 để báo động ngay khi PIR phát hiện chuyển động)
-const unsigned long PIR_ALARM_DELAY_MS = 8000;
-const int BUZZER_FREQ                = 2000;  // Hz
+// PIR: cửa đang khóa, bắt được PIR_REQUIRED_DETECTIONS sườn LOW -> HIGH
+// trong vòng PIR_WINDOW_MS thì báo động
+const unsigned long PIR_WINDOW_MS    = 15000;
+const int PIR_REQUIRED_DETECTIONS    = 3;
+#ifdef WOKWI_SIM
+const unsigned long PIR_WARMUP_MS    = 5000;   // Wokwi: PIR ảo không cần chờ lâu
+#else
+const unsigned long PIR_WARMUP_MS    = 30000;  // bỏ qua PIR 30 giây đầu cho cảm biến thật ổn định
+#endif
+const int BUZZER_FREQ                = 2000;   // Hz
+
+// ===== Băm PIN =====
+const int SALT_LEN        = 16;
+const int HASH_LEN        = 32;
+const int PIN_HASH_ROUNDS = 1000;
+
+// ===== AI nhận diện khuôn mặt (ESP32-CAM + máy chủ AI) =====
+const bool USE_FACE_AI    = true;   // false: tắt hẳn đường /face
+// Chuỗi bí mật dùng chung với máy chủ AI (ai_server/config: LOCK_SECRET). ĐỔI trước khi dùng thật.
+const char* FACE_SECRET   = "nhom08-doi-chuoi-bi-mat-nay";
+// false: nhận diện đúng mặt là mở khóa luôn
+// true : chế độ 2 lớp, nhận diện đúng mặt rồi phải nhập đúng PIN trong FACE_2FA_WINDOW_MS
+const bool FACE_2FA       = false;
+const unsigned long FACE_2FA_WINDOW_MS   = 30000;
+const unsigned long FACE_NONCE_TTL_MS    = 10000;  // nonce chỉ sống 10 giây
+const unsigned long AI_OFFLINE_MS        = 15000;  // quá thời gian này không nghe máy chủ AI -> "mất kết nối"
+const int FACE_UNKNOWN_ALARM             = 3;      // người lạ 3 lần
+const unsigned long FACE_UNKNOWN_WINDOW_MS = 60000;  // trong 60 giây -> báo động
 
 WebServer server(80);
 Preferences prefs;
 
 // ===== Trạng thái =====
-String currentPin;
+uint8_t pinSalt[SALT_LEN];
+uint8_t pinHash[HASH_LEN];
+bool usingDefaultPin = false;
+
 bool isLocked = true;
 unsigned long unlockedAt = 0;
 int failCount = 0;
+int lockLevel = 0;               // số lần đã bị tạm khóa liên tiếp
 bool lockedOut = false;
 unsigned long lockoutStart = 0;
+unsigned long lockoutDuration = LOCKOUT_MS;
 bool alarmOn = false;
 unsigned long alarmStart = 0;
 bool motion = false;
-unsigned long motionSince = 0;
+unsigned long motionWindowStart = 0;
+int motionCount = 0;
+bool pirLast = false;            // lần đọc PIR trước đó (để bắt đúng sườn LOW->HIGH)
 bool buzzerOn = false;
+
+enum FlashKind { FLASH_NONE, FLASH_OK, FLASH_FAIL };
+FlashKind flashKind = FLASH_NONE;
+unsigned long flashStart = 0;
 
 String screenMsg;
 unsigned long screenMsgAt = 0;
 
+// AI khuôn mặt
+char faceNonce[33] = "";          // nonce đang chờ (32 ký tự hex), rỗng = không có
+unsigned long faceNonceAt = 0;
+unsigned long aiSeenAt = 0;       // lần cuối máy chủ AI liên lạc (0 = chưa bao giờ)
+String faceLast = "";             // sự kiện gần nhất, vd "Duy" / "Người lạ"
+unsigned long faceLastAt = 0;
+String faceOkName = "";           // chế độ 2 lớp: tên vừa nhận diện
+unsigned long faceOkUntil = 0;
+int unknownCount = 0;
+unsigned long unknownWindowStart = 0;
+
 struct Button {
   int pin;
-  bool last;
-  unsigned long changedAt;
+  bool stable;              // trạng thái đã xác nhận (HIGH = nhả, LOW = bấm)
+  bool raw;                 // lần đọc gần nhất
+  unsigned long rawAt;      // thời điểm tín hiệu đổi lần cuối
 };
-Button btnExit = {PIN_BTN_EXIT, HIGH, 0};
-Button btnLock = {PIN_BTN_LOCK, HIGH, 0};
+Button btnExit = {PIN_BTN_EXIT, HIGH, HIGH, 0};
+Button btnLock = {PIN_BTN_LOCK, HIGH, HIGH, 0};
+const unsigned long DEBOUNCE_MS = 50;
 
 // ===== Nhật ký sự kiện (8 dòng gần nhất) =====
 const int LOG_SIZE = 8;
@@ -104,84 +177,131 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Smart Lock</title>
 <style>
-  body{font-family:sans-serif;background:#1e1e2e;color:#fff;text-align:center;margin:0;padding:16px}
-  .screen{background:#000;border:6px solid #2a2a3a;border-radius:14px;max-width:340px;margin:0 auto 14px;
-    padding:12px 14px;font-family:monospace;color:#7fd3ff;text-align:left}
-  .row{display:flex;justify-content:space-between;font-size:13px}
-  .line{border-top:1px solid #1f4a66;margin:6px 0}
-  #big{font-size:34px;font-weight:bold;text-align:center;margin:10px 0;letter-spacing:2px}
-  #smsg{min-height:20px;text-align:center;font-size:15px;color:#fff}
-  .c-red{color:#ff5c5c}.c-green{color:#4cd964}.c-yellow{color:#ffcc00}
-  .blink{animation:bl .4s steps(1) infinite}
-  @keyframes bl{50%{opacity:0}}
-  #dots{font-size:32px;letter-spacing:8px;height:44px;margin:6px 0}
-  .pad{display:grid;grid-template-columns:repeat(3,76px);gap:12px;justify-content:center}
-  .pad button{height:68px;font-size:26px;border:none;border-radius:50%;background:#33334d;color:#fff}
-  .pad button:active{background:#55557a}
-  .pad .ok{background:#2e8b57}.pad .clr{background:#b03a2e}
-  #msg{min-height:24px;margin:12px 0}
-  .ok-msg{color:#4cd964}.err-msg{color:#ff5c5c}
-  details{margin-top:18px}
-  input{padding:10px;margin:6px;border-radius:8px;border:none;width:160px;font-size:16px}
-  .btn{padding:10px 20px;border:none;border-radius:8px;background:#4a6cf7;color:#fff;font-size:16px;margin:6px}
-  #log{list-style:none;padding:0;max-width:340px;margin:8px auto;text-align:left;font-size:13px;color:#c9c9d9}
-  #log li{padding:4px 0;border-bottom:1px solid #33334d}
-  body.screen-only{padding:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
-  body.screen-only .screen{max-width:none;width:92vw;margin:0}
-  body.screen-only #big{font-size:15vw}
-  body.screen-only #smsg{font-size:5vw;min-height:7vw}
-  body.screen-only .row{font-size:4vw}
-  body.screen-only .ctrl{display:none}
+:root{--bg:#0b0d11;--card:#151a21;--card2:#1a2029;--line:#242c37;--line2:#2c3644;--txt:#e7ecf2;--muted:#8a95a6;--faint:#5f6b7c;--blue:#4c8dff;--green:#34d399;--red:#f87171;--amber:#fbbf24}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+html{background:var(--bg)}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:radial-gradient(900px 620px at 50% -10%,#17202d 0%,var(--bg) 55%) fixed;color:var(--txt);min-height:100vh;padding:20px 16px 44px;-webkit-font-smoothing:antialiased}
+.wrap{max-width:380px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#3b82f6,#1e40af);display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}
+.brand h1{font-size:16px;font-weight:600;margin:0}
+.brand p{font-size:12px;color:var(--muted);margin:2px 0 0}
+.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 11px;flex:none}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.live.off i{background:var(--red)}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px}
+.status{text-align:center}
+.label{font-size:11px;font-weight:600;letter-spacing:1.6px;color:var(--faint);text-transform:uppercase}
+#big{font-size:38px;font-weight:700;letter-spacing:1px;margin:14px 0 4px;font-variant-numeric:tabular-nums}
+#smsg{min-height:20px;font-size:14px;color:var(--muted);margin:0 0 14px}
+.c-red{color:var(--red)}.c-green{color:var(--green)}.c-yellow{color:var(--amber)}
+.blink{animation:bl .5s steps(1) infinite}
+@keyframes bl{50%{opacity:.25}}
+.chips{display:flex;gap:8px;justify-content:center}
+.chip{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 6px;font-size:12px;color:var(--muted)}
+#sAi{display:none;margin-top:8px}
+#sAi.ok{color:var(--green)}#sAi.bad{color:var(--red)}
+#warn{display:none;margin-top:12px;padding:10px 12px;border-radius:12px;font-size:13px;color:var(--amber);background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3)}
+.panel{margin-top:14px}
+#dots{font-size:26px;letter-spacing:6px;text-align:center;height:38px;line-height:38px;color:var(--muted)}
+#dots span.on{color:var(--blue)}
+#tries{text-align:center;font-size:12px;color:var(--amber);min-height:16px;margin-bottom:6px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+.pad button{height:62px;font-size:22px;font-weight:500;border:1px solid var(--line2);border-radius:14px;background:linear-gradient(180deg,#1c232d,#161b23);color:var(--txt);cursor:pointer;touch-action:manipulation}
+.pad button:active{transform:scale(.95);background:#232c38}
+.pad .ok{border-color:rgba(52,211,153,.32);background:rgba(52,211,153,.12);color:var(--green)}
+.pad .clr{border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.1);color:var(--red)}
+#msg{min-height:22px;margin:13px 0 2px;text-align:center;font-size:14px}
+.ok-msg{color:var(--green)}.err-msg{color:var(--red)}
+.btn{width:100%;min-height:46px;padding:12px;border:1px solid rgba(76,141,255,.4);border-radius:12px;background:rgba(76,141,255,.12);color:var(--blue);font-size:15px;font-weight:600;cursor:pointer;margin-top:10px}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:12px;overflow:hidden}
+summary{min-height:46px;padding:14px 16px;font-size:14px;font-weight:500;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"▾";color:var(--muted);font-size:12px}
+details[open] summary::after{transform:rotate(180deg)}
+.dbody{padding:0 16px 16px}
+input{padding:12px;margin:5px 0;border-radius:11px;border:1px solid var(--line2);width:100%;font-size:16px;background:var(--bg);color:var(--txt);outline:none}
+input:focus{border-color:var(--blue)}
+.hint{font-size:12px;color:var(--muted);margin:4px 0 0}
+#log{list-style:none;padding:0;margin:4px 0 0;font-size:13px;color:var(--muted)}
+#log li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#log li:last-child{border-bottom:none}
+body.screen-only{padding:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
+body.screen-only header{display:none}
+body.screen-only .wrap{width:100%;max-width:92vw}
+body.screen-only .ctrl,body.screen-only #warn{display:none!important}
+body.screen-only .status{padding:26px 20px}
+body.screen-only #big{font-size:16vw}
+body.screen-only #smsg{font-size:4.5vw;min-height:6vw}
+body.screen-only .chip{font-size:3.6vw}
 </style>
 </head>
 <body>
-  <div class="screen">
-    <div class="row"><span>SMART LOCK</span><span id="sMotion">--</span></div>
-    <div class="line"></div>
-    <div id="big">...</div>
-    <div id="smsg"></div>
-    <div class="line"></div>
-    <div class="row"><span id="sAlarm">--</span></div>
-  </div>
-
-  <div class="ctrl">
-    <div id="dots">----</div>
-    <div class="pad">
-      <button onclick="press(1)">1</button><button onclick="press(2)">2</button><button onclick="press(3)">3</button>
-      <button onclick="press(4)">4</button><button onclick="press(5)">5</button><button onclick="press(6)">6</button>
-      <button onclick="press(7)">7</button><button onclick="press(8)">8</button><button onclick="press(9)">9</button>
-      <button class="clr" onclick="clr()">C</button><button onclick="press(0)">0</button><button class="ok" onclick="send()">OK</button>
-    </div>
-    <div id="msg"></div>
-    <button class="btn" onclick="lockNow()">Khóa ngay</button>
-
-    <details>
-      <summary>Đổi mã PIN</summary>
-      <input id="oldPin" type="password" inputmode="numeric" placeholder="PIN cũ"><br>
-      <input id="newPin" type="password" inputmode="numeric" placeholder="PIN mới (4-8 số)"><br>
-      <button class="btn" onclick="changePin()">Lưu</button>
-    </details>
-
-    <details open>
-      <summary>Nhật ký</summary>
-      <ul id="log"></ul>
-    </details>
-  </div>
-
+<div class="wrap">
+<header>
+<div class="brand"><div class="logo">🔒</div><div><h1>Smart Lock</h1><p>ESP32 · Điều khiển cửa</p></div></div>
+<div class="live" id="live"><i></i><span id="liveTxt">Trực tuyến</span></div>
+</header>
+<div class="card status">
+<div class="label">Trạng thái cửa</div>
+<div id="big">...</div>
+<div id="smsg"></div>
+<div class="chips"><div class="chip" id="sMotion">--</div><div class="chip" id="sAlarm">--</div></div>
+<div class="chip" id="sAi">--</div>
+</div>
+<div id="warn">⚠️ Khóa đang dùng PIN mặc định. Hãy đổi PIN ở mục "Đổi mã PIN" bên dưới.</div>
+<div class="ctrl">
+<div class="panel">
+<div id="dots">----</div>
+<div id="tries"></div>
+<div class="pad">
+<button onclick="press(1)">1</button><button onclick="press(2)">2</button><button onclick="press(3)">3</button>
+<button onclick="press(4)">4</button><button onclick="press(5)">5</button><button onclick="press(6)">6</button>
+<button onclick="press(7)">7</button><button onclick="press(8)">8</button><button onclick="press(9)">9</button>
+<button class="clr" onclick="clr()">C</button><button onclick="press(0)">0</button><button class="ok" onclick="send()">OK</button>
+</div>
+<div id="msg"></div>
+<button class="btn" onclick="lockNow()">Khóa ngay</button>
+</div>
+<details>
+<summary>Đổi mã PIN</summary>
+<div class="dbody">
+<input id="oldPin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN cũ">
+<input id="newPin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN mới (4-8 số)">
+<p class="hint">Không dùng PIN dễ đoán như 0000, 1111, 1234, 4321.</p>
+<button class="btn" onclick="changePin()">Lưu</button>
+</div>
+</details>
+<details open>
+<summary>Nhật ký</summary>
+<div class="dbody"><ul id="log"></ul></div>
+</details>
+</div>
+</div>
 <script>
 if(location.pathname === '/screen') document.body.classList.add('screen-only');
 let pin = '';
 function $(id){ return document.getElementById(id); }
-function show(){ $('dots').textContent = pin.length ? '●'.repeat(pin.length) : '----'; }
+function show(){
+  const d = $('dots'); d.textContent = '';
+  if(!pin.length){ d.textContent = '----'; return; }
+  for(let i=0;i<pin.length;i++){ const s=document.createElement('span'); s.className='on'; s.textContent='●'; d.appendChild(s); }
+}
 function press(k){ if(pin.length < 8){ pin += k; show(); } }
 function clr(){ pin = ''; show(); }
 function msg(t, ok){ $('msg').textContent = t; $('msg').className = ok ? 'ok-msg' : 'err-msg'; }
+function online(on){ $('live').className = on ? 'live' : 'live off'; $('liveTxt').textContent = on ? 'Trực tuyến' : 'Mất kết nối'; }
+function mmss(s){ return s >= 60 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : s + 's'; }
 
 async function post(url, data){
-  const r = await fetch(url, {method:'POST',
-    headers:{'Content-Type':'application/x-www-form-urlencoded'},
-    body:new URLSearchParams(data)});
-  return r.json();
+  try{
+    const r = await fetch(url, {method:'POST',
+      headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams(data)});
+    return await r.json();
+  }catch(e){ return {ok:false, msg:'Mất kết nối với khóa'}; }
 }
 async function send(){
   if(pin.length < 4){ msg('PIN phải có 4-8 chữ số', false); return; }
@@ -191,22 +311,37 @@ async function send(){
 async function lockNow(){ const j = await post('/lock', {}); msg(j.msg, j.ok); refresh(); }
 async function changePin(){
   const o = $('oldPin'), n = $('newPin');
+  if(!/^[0-9]{4,8}$/.test(n.value.trim())){ msg('PIN mới phải gồm 4-8 chữ số', false); return; }
   const j = await post('/changepin', {old:o.value, new:n.value});
-  msg(j.msg, j.ok); o.value = ''; n.value = '';
+  msg(j.msg, j.ok); o.value = ''; n.value = ''; refresh();
 }
 function big(text, cls){ $('big').textContent = text; $('big').className = cls; }
 async function refresh(){
   try{
-    const j = await (await fetch('/status')).json();
+    const j = await (await fetch('/status', {cache:'no-store'})).json();
+    online(true);
     if(j.alarm) big('! ALARM !', 'c-red blink');
-    else if(j.lockout > 0) big('WAIT ' + j.lockout + 's', 'c-yellow');
+    else if(j.lockout > 0) big('WAIT ' + mmss(j.lockout), 'c-yellow');
     else if(j.locked) big('LOCKED', 'c-red');
     else big('OPEN', 'c-green');
     $('smsg').textContent = j.msg || (j.motion && j.locked ? 'Mời nhập mã PIN...' : '');
-    $('sMotion').textContent = !j.hasPir ? '🚶 --' : (j.motion ? '🚶 Có người' : '🚶 Không có ai');
+    $('sMotion').textContent = !j.hasPir ? '🚶 --' : (!j.locked ? '🚶 Đã mở' : (j.motion ? '🚶 Có người' : '🚶 Không có ai'));
     $('sAlarm').textContent = j.alarm ? '🚨 BÁO ĐỘNG' : '🔕 Bình thường';
-    $('log').innerHTML = j.log.map(l => '<li>' + l + '</li>').join('');
+    $('tries').textContent = j.fails > 0 && j.lockout == 0 ? 'Còn ' + (j.maxFails - j.fails) + ' lần thử' : '';
+    $('warn').style.display = j.weakPin ? 'block' : 'none';
+    const a = j.ai, ai = $('sAi');
+    if(a && a.on){
+      ai.style.display = 'block';
+      let t = a.online ? '🤖 Camera AI: trực tuyến' : '🤖 Camera AI: mất kết nối';
+      if(a.last) t += ' · ' + a.last + ' (' + a.ago + 's trước)';
+      if(a.need2fa) t = '🤖 Đã nhận diện ' + a.last + ' · mời nhập PIN (' + a.need2fa + 's)';
+      ai.textContent = t;
+      ai.className = 'chip ' + (a.online ? 'ok' : 'bad');
+    } else ai.style.display = 'none';
+    const ul = $('log'); ul.textContent = '';
+    j.log.forEach(l => { const li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
   }catch(e){
+    online(false);
     big('MẤT KẾT NỐI', 'c-yellow');
   }
 }
@@ -219,7 +354,7 @@ show(); refresh(); setInterval(refresh, 1000);
 // ================= TIỆN ÍCH =================
 String uptimeStr() {
   unsigned long s = millis() / 1000;
-  char buf[12];
+  char buf[16];
   snprintf(buf, sizeof(buf), "%02lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
   return buf;
 }
@@ -237,6 +372,25 @@ void showMsg(const String& m) {
   screenMsgAt = millis();
 }
 
+// Đưa chuỗi vào JSON an toàn: thêm dấu nháy, escape " và \, bỏ ký tự điều khiển
+String jsonStr(const String& s) {
+  String o;
+  o.reserve(s.length() + 2);
+  o += '"';
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if ((uint8_t)c < 0x20) o += ' ';
+    else o += c;
+  }
+  o += '"';
+  return o;
+}
+
+String jsonBool(bool v) {
+  return v ? "true" : "false";
+}
+
 // ================= XỬ LÝ CHUỖI / BẢO MẬT =================
 bool isValidPin(const String& p) {
   if (p.length() < 4 || p.length() > 8) return false;
@@ -246,22 +400,114 @@ bool isValidPin(const String& p) {
   return true;
 }
 
-// So sánh thời gian cố định: không thoát sớm khi gặp ký tự sai
-bool safeEquals(const String& a, const String& b) {
-  if (a.length() != b.length()) return false;
+// PIN yếu: toàn một chữ số (0000), hoặc dãy tăng/giảm liên tiếp (1234, 4321, 345678)
+bool isWeakPin(const String& p) {
+  bool same = true, up = true, down = true;
+  for (size_t i = 1; i < p.length(); i++) {
+    if (p[i] != p[0])         same = false;
+    if (p[i] != p[i - 1] + 1) up = false;
+    if (p[i] != p[i - 1] - 1) down = false;
+  }
+  return same || up || down;
+}
+
+// So sánh thời gian cố định: luôn duyệt hết n byte, không thoát sớm khi gặp byte sai
+bool safeEquals(const uint8_t* a, const uint8_t* b, size_t n) {
   uint8_t diff = 0;
-  for (size_t i = 0; i < a.length(); i++) diff |= a[i] ^ b[i];
+  for (size_t i = 0; i < n; i++) diff |= a[i] ^ b[i];
   return diff == 0;
+}
+
+void sha256(const uint8_t* in, size_t len, uint8_t out[HASH_LEN]) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  mbedtls_sha256(in, len, out, 0);
+#else
+  mbedtls_sha256_ret(in, len, out, 0);
+#endif
+}
+
+// hash = SHA-256(salt + PIN), sau đó băm lại (salt + hash) thêm 999 vòng
+// Chỉ gọi với PIN đã qua isValidPin() (tối đa 8 ký tự)
+void hashPin(const String& pin, const uint8_t salt[SALT_LEN], uint8_t out[HASH_LEN]) {
+  uint8_t buf[SALT_LEN + HASH_LEN];
+  memcpy(buf, salt, SALT_LEN);
+  memcpy(buf + SALT_LEN, pin.c_str(), pin.length());
+  sha256(buf, SALT_LEN + pin.length(), out);
+  for (int i = 1; i < PIN_HASH_ROUNDS; i++) {
+    memcpy(buf + SALT_LEN, out, HASH_LEN);
+    sha256(buf, SALT_LEN + HASH_LEN, out);
+  }
+  memset(buf, 0, sizeof(buf));
+}
+
+bool checkPin(const String& pin) {
+  uint8_t h[HASH_LEN];
+  hashPin(pin, pinSalt, h);
+  bool ok = safeEquals(h, pinHash, HASH_LEN);
+  memset(h, 0, sizeof(h));
+  return ok;
+}
+
+// Lưu PIN mới: tạo salt ngẫu nhiên mới, chỉ ghi salt + hash vào flash
+void setPin(const String& pin) {
+  esp_fill_random(pinSalt, SALT_LEN);
+  hashPin(pin, pinSalt, pinHash);
+  prefs.putBytes("salt", pinSalt, SALT_LEN);
+  prefs.putBytes("hash", pinHash, HASH_LEN);
+  if (prefs.isKey("pin")) prefs.remove("pin");   // xóa PIN dạng chữ thường của bản cũ
+  usingDefaultPin = (pin == DEFAULT_PIN);
+}
+
+void loadPin() {
+  if (prefs.getBytesLength("salt") == SALT_LEN && prefs.getBytesLength("hash") == HASH_LEN) {
+    prefs.getBytes("salt", pinSalt, SALT_LEN);
+    prefs.getBytes("hash", pinHash, HASH_LEN);
+    usingDefaultPin = checkPin(DEFAULT_PIN);
+  } else if (prefs.isKey("pin")) {
+    // Board đã chạy bản lần 1: chuyển PIN cũ sang dạng băm rồi xóa bản chữ thường
+    String old = prefs.getString("pin", DEFAULT_PIN);
+    setPin(isValidPin(old) ? old : String(DEFAULT_PIN));
+    addLog("Đã chuyển PIN cũ sang dạng băm");
+  } else {
+    setPin(DEFAULT_PIN);
+  }
+}
+
+// ----- Đếm sai + tạm khóa (lưu vào flash để rút điện không xóa được) -----
+void saveGuardState() {
+  prefs.putUChar("fails", failCount);
+  prefs.putUChar("lklv", lockLevel);
+  prefs.putBool("lkon", lockedOut);
+}
+
+unsigned long lockoutMsForLevel(int level) {
+  int shift = level > 1 ? level - 1 : 0;
+  if (shift > LOCKOUT_MAX_DOUBLINGS) shift = LOCKOUT_MAX_DOUBLINGS;
+  return LOCKOUT_MS << shift;
+}
+
+void beginLockout() {
+  lockedOut = true;
+  lockoutStart = millis();
+  lockoutDuration = lockoutMsForLevel(lockLevel);
 }
 
 unsigned long lockoutRemainingSec() {
   if (!lockedOut) return 0;
   unsigned long elapsed = millis() - lockoutStart;
-  if (elapsed >= LOCKOUT_MS) {
+  if (elapsed >= lockoutDuration) {
     lockedOut = false;
+    prefs.putBool("lkon", false);
     return 0;
   }
-  return (LOCKOUT_MS - elapsed) / 1000 + 1;
+  return (lockoutDuration - elapsed) / 1000 + 1;
+}
+
+void resetFails() {
+  if (failCount == 0 && lockLevel == 0) return;
+  failCount = 0;
+  lockLevel = 0;
+  saveGuardState();
 }
 
 // ================= ĐIỀU KHIỂN PHẦN CỨNG =================
@@ -277,20 +523,10 @@ void setBuzzer(bool on) {
   else    noTone(PIN_BUZZER);
 }
 
-// PIN đúng: LED xanh nháy 3 lần
-void flashSuccess() {
-  for (int i = 0; i < 3; i++) {
-    digitalWrite(PIN_LED_GREEN, LOW);  delay(80);
-    digitalWrite(PIN_LED_GREEN, HIGH); delay(80);
-  }
-}
-
-// PIN sai: LED đỏ nháy 3 lần
-void flashFail() {
-  for (int i = 0; i < 3; i++) {
-    digitalWrite(PIN_LED_RED, LOW);  delay(120);
-    digitalWrite(PIN_LED_RED, HIGH); delay(120);
-  }
+// Nháy LED 3 lần mà không chặn chương trình: updateLeds() tự vẽ theo millis()
+void startFlash(FlashKind k) {
+  flashKind = k;
+  flashStart = millis();
 }
 
 void startAlarm(const String& reason) {
@@ -305,6 +541,9 @@ void stopAlarm() {
   alarmOn = false;
   setRelay(PIN_RELAY_ALARM, false);
   setBuzzer(false);
+  motion = false;
+  motionCount = 0;
+  motionWindowStart = 0;
   addLog("Tắt báo động");
 }
 
@@ -318,17 +557,36 @@ void lockDoor(const String& source) {
 void unlockDoor(const String& source) {
   isLocked = false;
   unlockedAt = millis();
-  failCount = 0;
   stopAlarm();
   setRelay(PIN_RELAY_LOCK, true);
   addLog("Mở khóa (" + source + ")");
   showMsg("Mời vào!");
 }
 
+// Ghi nhận 1 lần sai PIN (ở /unlock hoặc /changepin). Trả về thông báo cho web.
+String registerFail(const String& where) {
+  failCount++;
+  addLog("Sai PIN lần " + String(failCount) + " (" + where + ")");
+  startFlash(FLASH_FAIL);
+  if (failCount >= MAX_FAILS) {
+    failCount = 0;
+    if (lockLevel < 250) lockLevel++;
+    beginLockout();
+    saveGuardState();
+    showMsg("Sai PIN quá " + String(MAX_FAILS) + " lần!");
+    startAlarm("sai PIN " + String(MAX_FAILS) + " lần");
+    return "Sai " + String(MAX_FAILS) + " lần! Tạm khóa " + String(lockoutDuration / 1000) + "s";
+  }
+  saveGuardState();
+  showMsg("Sai PIN! " + String(failCount) + "/" + String(MAX_FAILS));
+  return "Sai PIN! Còn " + String(MAX_FAILS - failCount) + " lần thử";
+}
+
 // LED đỏ : báo động = nháy nhanh, tạm khóa = nháy chậm, đang khóa = sáng, đã mở = tắt
 // LED xanh: sáng khi đã mở khóa
-// LED vàng: sáng khi có người trước cửa hoặc đang tạm khóa
+// LED vàng: sáng khi có người trước cửa (đang khóa) hoặc đang tạm khóa
 // Còi    : kêu ngắt quãng (bíp - bíp) khi báo động
+// Hiệu ứng nháy 3 lần (PIN đúng/sai) được ưu tiên vẽ đè lên trong 0.5–0.7 giây
 void updateLeds() {
   unsigned long t = millis();
   bool inLockout = lockoutRemainingSec() > 0;
@@ -336,38 +594,85 @@ void updateLeds() {
   if (alarmOn) red = (t / 150) % 2;
   else if (inLockout) red = (t / 500) % 2;
   else red = isLocked;
+  bool green = !isLocked;
+
+  if (flashKind != FLASH_NONE) {
+    unsigned long period = (flashKind == FLASH_OK) ? 80 : 120;
+    unsigned long e = t - flashStart;
+    if (e >= period * 6) {
+      flashKind = FLASH_NONE;
+    } else {
+      bool on = (e / period) % 2 == 1;   // tắt - sáng - tắt - sáng - tắt - sáng
+      if (flashKind == FLASH_OK) green = on;
+      else red = on;
+    }
+  }
+
   digitalWrite(PIN_LED_RED, red);
-  digitalWrite(PIN_LED_GREEN, !isLocked);
-  digitalWrite(PIN_LED_YELLOW, alarmOn ? (t / 150) % 2 == 0 : (motion || inLockout));
+  digitalWrite(PIN_LED_GREEN, green);
+  digitalWrite(PIN_LED_YELLOW, alarmOn ? (t / 150) % 2 == 0 : ((motion && isLocked) || inLockout));
   setBuzzer(alarmOn && (t / 250) % 2 == 0);
 }
 
 // ================= CẢM BIẾN & NÚT NHẤN =================
+void resetMotion() {
+  motion = false;
+  motionCount = 0;
+  motionWindowStart = 0;
+}
+
 void readSensors() {
   if (!USE_PIR) return;
 
   bool m = digitalRead(PIN_PIR) == HIGH;
-  if (m && !motion) {
-    motionSince = millis();
-    addLog("Phát hiện người trước cửa");
-  }
-  motion = m;
 
-  // Cửa đang khóa mà có người đứng lâu trước cửa -> báo động
-  if (motion && isLocked && !alarmOn && lockoutRemainingSec() == 0 &&
-      millis() - motionSince >= PIR_ALARM_DELAY_MS) {
-    showMsg("Phát hiện người lạ!");
-    startAlarm("PIR phát hiện người trước cửa");
-    motionSince = millis();  // nếu người vẫn đứng đó, sau khi hết báo động sẽ đếm lại
+  // Chờ PIR ổn định sau khi khởi động
+  if (millis() < PIR_WARMUP_MS) {
+    pirLast = m;
+    resetMotion();
+    return;
   }
+
+  // Bắt sườn LOW -> HIGH: một lần phát hiện mới
+  if (m && !pirLast) {
+    unsigned long now = millis();
+    if (motionWindowStart == 0 || now - motionWindowStart >= PIR_WINDOW_MS) {
+      motionWindowStart = now;   // mở cửa sổ theo dõi mới
+      motionCount = 0;
+    }
+    motionCount++;
+    motion = true;
+    addLog("PIR: phát hiện lần " + String(motionCount));
+
+    if (motionCount >= PIR_REQUIRED_DETECTIONS && isLocked && !alarmOn &&
+        lockoutRemainingSec() == 0) {
+      showMsg("Phát hiện chuyển động trước cửa!");
+      startAlarm("PIR phát hiện " + String(PIR_REQUIRED_DETECTIONS) + " lần trong " +
+                 String(PIR_WINDOW_MS / 1000) + " giây");
+      resetMotion();
+    }
+  }
+
+  // Hết cửa sổ theo dõi mà chưa đủ số lần thì bỏ đếm
+  if (motionWindowStart != 0 && millis() - motionWindowStart >= PIR_WINDOW_MS) {
+    resetMotion();
+    addLog("PIR: hết thời gian theo dõi");
+  }
+
+  pirLast = m;
 }
 
+// Chống dội: tín hiệu phải GIỮ YÊN đủ DEBOUNCE_MS mới được tính.
+// Xung nhiễu ngắn trên dây nút (ví dụ 5ms) không làm mở cửa.
 bool pressed(Button& b) {
   bool now = digitalRead(b.pin);
-  if (now != b.last && millis() - b.changedAt > 50) {
-    b.changedAt = millis();
-    b.last = now;
-    return now == LOW;
+  if (now != b.raw) {
+    b.raw = now;
+    b.rawAt = millis();
+  }
+  if (b.raw != b.stable && millis() - b.rawAt >= DEBOUNCE_MS) {
+    b.stable = b.raw;
+    return b.stable == LOW;
   }
   return false;
 }
@@ -375,8 +680,7 @@ bool pressed(Button& b) {
 void handleButtons() {
   if (pressed(btnExit)) {
     unlockDoor("nút EXIT");
-    updateLeds();
-    flashSuccess();
+    startFlash(FLASH_OK);
   }
   if (pressed(btnLock)) {
     stopAlarm();
@@ -386,70 +690,228 @@ void handleButtons() {
 
 // ================= HTTP HANDLERS =================
 void sendJson(bool ok, const String& msg) {
-  server.send(200, "application/json", "{\"ok\":" + String(ok ? "true" : "false") + ",\"msg\":\"" + msg + "\"}");
-}
-
-String jsonBool(bool v) {
-  return v ? "true" : "false";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", "{\"ok\":" + jsonBool(ok) + ",\"msg\":" + jsonStr(msg) + "}");
 }
 
 void handleRoot() {
+  server.sendHeader("X-Content-Type-Options", "nosniff");
   server.send_P(200, "text/html", PAGE_HTML);
 }
 
 void handleStatus() {
   bool msgActive = screenMsg.length() && millis() - screenMsgAt < SCREEN_MSG_MS;
-  String json = "{\"locked\":" + jsonBool(isLocked) +
-                ",\"lockout\":" + String(lockoutRemainingSec()) +
-                ",\"hasPir\":" + jsonBool(USE_PIR) +
-                ",\"motion\":" + jsonBool(motion) +
-                ",\"alarm\":" + jsonBool(alarmOn) +
-                ",\"msg\":\"" + (msgActive ? screenMsg : "") + "\"" +
-                ",\"log\":[";
+  String json;
+  json.reserve(768);
+  json = "{\"locked\":" + jsonBool(isLocked) +
+         ",\"lockout\":" + String(lockoutRemainingSec()) +
+         ",\"fails\":" + String(failCount) +
+         ",\"maxFails\":" + String(MAX_FAILS) +
+         ",\"weakPin\":" + jsonBool(usingDefaultPin) +
+         ",\"hasPir\":" + jsonBool(USE_PIR) +
+         ",\"motion\":" + jsonBool(motion) +
+         ",\"alarm\":" + jsonBool(alarmOn) +
+         ",\"msg\":" + jsonStr(msgActive ? screenMsg : String("")) +
+         ",\"ai\":{\"on\":" + jsonBool(USE_FACE_AI) +
+         ",\"online\":" + jsonBool(aiOnline()) +
+         ",\"last\":" + jsonStr(faceLast) +
+         ",\"ago\":" + String(faceLastAt ? (millis() - faceLastAt) / 1000 : 0) +
+         ",\"need2fa\":" + String(FACE_2FA && faceOkName.length() && millis() < faceOkUntil
+                                      ? (faceOkUntil - millis()) / 1000 + 1 : 0) + "}" +
+         ",\"log\":[";
   for (int i = 0; i < logCount; i++) {
     if (i) json += ",";
-    json += "\"" + logs[i] + "\"";
+    json += jsonStr(logs[i]);
   }
   json += "]}";
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
 }
 
-void handleUnlock() {
+// ================= LÕI XỬ LÝ (dùng chung cho Web và Serial) =================
+// Thử mở khóa bằng PIN. Trả về true nếu mở được; msg là thông báo cho người dùng.
+bool tryUnlock(String pin, const String& source, String& msg) {
   unsigned long remain = lockoutRemainingSec();
   if (remain > 0) {
-    sendJson(false, "Sai quá nhiều lần! Thử lại sau " + String(remain) + "s");
-    return;
+    msg = "Sai quá nhiều lần! Thử lại sau " + String(remain) + "s";
+    return false;
   }
-
-  String pin = server.arg("pin");
   pin.trim();
   if (!isValidPin(pin)) {
-    sendJson(false, "PIN không hợp lệ (chỉ 4-8 chữ số)");
+    msg = "PIN không hợp lệ (chỉ 4-8 chữ số)";
+    return false;
+  }
+  if (checkPin(pin)) {
+    resetFails();
+    // Chế độ 2 lớp: PIN đúng nhưng chưa qua bước nhận diện khuôn mặt thì chưa mở
+    if (USE_FACE_AI && FACE_2FA && !(faceOkName.length() && millis() < faceOkUntil)) {
+      addLog("PIN đúng nhưng chưa nhận diện khuôn mặt");
+      msg = "PIN đúng. Hãy nhìn vào camera để nhận diện khuôn mặt trước";
+      return false;
+    }
+    unlockDoor(faceOkName.length() && millis() < faceOkUntil ? "PIN + khuôn mặt " + faceOkName : source);
+    faceOkName = "";
+    startFlash(FLASH_OK);
+    msg = "Mở khóa thành công!";
+    return true;
+  }
+  msg = registerFail("mở khóa");
+  return false;
+}
+
+// Đổi PIN. PIN cũ sai cũng tính là 1 lần sai: không thể dùng đường đổi PIN để dò PIN.
+bool tryChangePin(String oldPin, String newPin, String& msg) {
+  unsigned long remain = lockoutRemainingSec();
+  if (remain > 0) {
+    msg = "Đang bị tạm khóa, thử lại sau " + String(remain) + "s";
+    return false;
+  }
+  oldPin.trim();
+  newPin.trim();
+  if (!isValidPin(oldPin) || !checkPin(oldPin)) {
+    msg = "PIN cũ không đúng. " + registerFail("đổi PIN");
+    return false;
+  }
+  resetFails();
+  if (!isValidPin(newPin)) { msg = "PIN mới phải gồm 4-8 chữ số"; return false; }
+  if (isWeakPin(newPin))   { msg = "PIN mới quá dễ đoán (vd 0000, 1234, 4321)"; return false; }
+  if (newPin == oldPin)    { msg = "PIN mới phải khác PIN cũ"; return false; }
+  setPin(newPin);
+  addLog("Đã đổi PIN");
+  showMsg("Đã đổi PIN");
+  msg = "Đổi PIN thành công!";
+  return true;
+}
+
+void handleUnlock() {
+  String msg;
+  bool ok = tryUnlock(server.arg("pin"), "PIN trên web", msg);
+  sendJson(ok, msg);
+}
+
+// ================= AI NHẬN DIỆN KHUÔN MẶT =================
+// Tên người do máy chủ AI gửi: 1-24 ký tự, chỉ chữ không dấu, số, khoảng trắng, _ - .
+bool isValidName(const String& n) {
+  if (n.length() < 1 || n.length() > 24) return false;
+  for (size_t i = 0; i < n.length(); i++) {
+    char c = n[i];
+    if (!(isAlphaNumeric(c) || c == ' ' || c == '_' || c == '-' || c == '.')) return false;
+  }
+  return true;
+}
+
+// HMAC-SHA256(FACE_SECRET, msg) dạng 64 ký tự hex thường
+String hmacHex(const String& msg) {
+  uint8_t mac[32];
+  mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                  (const unsigned char*)FACE_SECRET, strlen(FACE_SECRET),
+                  (const unsigned char*)msg.c_str(), msg.length(), mac);
+  static const char* HEX_CHARS = "0123456789abcdef";
+  String out;
+  out.reserve(64);
+  for (int i = 0; i < 32; i++) {
+    out += HEX_CHARS[mac[i] >> 4];
+    out += HEX_CHARS[mac[i] & 0x0F];
+  }
+  return out;
+}
+
+bool aiOnline() {
+  return aiSeenAt != 0 && millis() - aiSeenAt < AI_OFFLINE_MS;
+}
+
+// Áp dụng kết quả nhận diện ĐÃ được xác thực (chữ ký HMAC đúng, hoặc lệnh giả lập trên Wokwi)
+String applyFaceEvent(const String& event, const String& name, const String& score) {
+  faceLastAt = millis();
+  if (event == "match") {
+    faceLast = name;
+    unknownCount = 0;
+    if (FACE_2FA) {
+      faceOkName = name;
+      faceOkUntil = millis() + FACE_2FA_WINDOW_MS;
+      addLog("Camera AI: nhận diện " + name + " (" + score + "), chờ PIN");
+      showMsg("Xin chào " + name + "! Mời nhập PIN");
+      return "Đã nhận diện, chờ PIN";
+    }
+    // Khuôn mặt đúng là xác thực thành công: xóa bộ đếm sai và tạm khóa
+    resetFails();
+    lockedOut = false;
+    prefs.putBool("lkon", false);
+    unlockDoor("khuôn mặt " + name + " " + score);
+    showMsg("Xin chào " + name + "! Mời vào");
+    startFlash(FLASH_OK);
+    return "Đã mở khóa cho " + name;
+  }
+
+  // event == "unknown": người lạ đứng trước camera
+  faceLast = "Người lạ";
+  if (unknownWindowStart == 0 || millis() - unknownWindowStart > FACE_UNKNOWN_WINDOW_MS) {
+    unknownWindowStart = millis();
+    unknownCount = 0;
+  }
+  unknownCount++;
+  addLog("Camera AI: người lạ lần " + String(unknownCount));
+  showMsg("Người lạ trước cửa!");
+  if (unknownCount >= FACE_UNKNOWN_ALARM && isLocked && !alarmOn) {
+    startAlarm("Camera AI thấy người lạ " + String(FACE_UNKNOWN_ALARM) + " lần");
+    unknownCount = 0;
+    unknownWindowStart = 0;
+  }
+  return "Đã ghi nhận người lạ";
+}
+
+// GET /face/nonce : khóa cấp một số ngẫu nhiên dùng 1 lần cho máy chủ AI ký
+void handleFaceNonce() {
+  aiSeenAt = millis();
+  uint8_t r[16];
+  esp_fill_random(r, sizeof(r));
+  static const char* HEX_CHARS = "0123456789abcdef";
+  for (int i = 0; i < 16; i++) {
+    faceNonce[2 * i]     = HEX_CHARS[r[i] >> 4];
+    faceNonce[2 * i + 1] = HEX_CHARS[r[i] & 0x0F];
+  }
+  faceNonce[32] = '\0';
+  faceNonceAt = millis();
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", "{\"nonce\":\"" + String(faceNonce) + "\"}");
+}
+
+// GET /face/ping : máy chủ AI báo "còn sống" mỗi vài giây
+void handleFacePing() {
+  aiSeenAt = millis();
+  sendJson(true, "pong");
+}
+
+// POST /face : event=match|unknown, name, score, sig
+void handleFace() {
+  aiSeenAt = millis();
+  String event = server.arg("event");
+  String name  = server.arg("name");
+  String score = server.arg("score");
+  String sig   = server.arg("sig");
+  event.trim(); name.trim(); sig.trim(); sig.toLowerCase();
+
+  // Nonce phải còn hạn, và bị xóa ngay sau 1 lần dùng (dù đúng hay sai)
+  bool nonceOk = faceNonce[0] != '\0' && millis() - faceNonceAt < FACE_NONCE_TTL_MS;
+  String nonce = faceNonce;
+  faceNonce[0] = '\0';
+  if (!nonceOk) {
+    sendJson(false, "Nonce hết hạn, xin nonce mới");
+    return;
+  }
+  if ((event != "match" && event != "unknown") || !isValidName(name) || sig.length() != 64) {
+    addLog("Camera AI: dữ liệu không hợp lệ");
+    sendJson(false, "Dữ liệu không hợp lệ");
+    return;
+  }
+  String expect = hmacHex(nonce + "|" + event + "|" + name);
+  if (!safeEquals((const uint8_t*)expect.c_str(), (const uint8_t*)sig.c_str(), 64)) {
+    addLog("Camera AI: chữ ký sai, bỏ qua");
+    sendJson(false, "Chữ ký sai");
     return;
   }
 
-  if (safeEquals(pin, currentPin)) {
-    unlockDoor("PIN trên web");
-    sendJson(true, "Mở khóa thành công!");
-    updateLeds();
-    flashSuccess();
-    return;
-  }
-
-  failCount++;
-  addLog("Sai PIN lần " + String(failCount));
-  if (failCount >= MAX_FAILS) {
-    failCount = 0;
-    lockedOut = true;
-    lockoutStart = millis();
-    showMsg("Sai PIN quá 3 lần!");
-    startAlarm("sai PIN " + String(MAX_FAILS) + " lần");
-    sendJson(false, "Sai " + String(MAX_FAILS) + " lần! Tạm khóa " + String(LOCKOUT_MS / 1000) + "s");
-  } else {
-    showMsg("Sai PIN! " + String(failCount) + "/" + String(MAX_FAILS));
-    sendJson(false, "Sai PIN! Còn " + String(MAX_FAILS - failCount) + " lần thử");
-  }
-  flashFail();
+  sendJson(true, applyFaceEvent(event, name, score));
 }
 
 // Khóa từ web KHÔNG tắt được báo động: chỉ PIN đúng hoặc nút trong nhà mới tắt được
@@ -459,30 +921,75 @@ void handleLock() {
 }
 
 void handleChangePin() {
-  String oldPin = server.arg("old");
-  String newPin = server.arg("new");
-  oldPin.trim();
-  newPin.trim();
+  String msg;
+  bool ok = tryChangePin(server.arg("old"), server.arg("new"), msg);
+  sendJson(ok, msg);
+}
 
-  if (lockoutRemainingSec() > 0) {
-    sendJson(false, "Đang bị tạm khóa");
-    return;
-  }
-  if (!safeEquals(oldPin, currentPin)) {
-    addLog("Đổi PIN thất bại (sai PIN cũ)");
-    sendJson(false, "PIN cũ không đúng");
-    return;
-  }
-  if (!isValidPin(newPin)) {
-    sendJson(false, "PIN mới phải gồm 4-8 chữ số");
-    return;
-  }
+void handleNotFound() {
+  server.send(404, "text/plain", "Not found");
+}
 
-  currentPin = newPin;
-  prefs.putString("pin", currentPin);
-  addLog("Đã đổi PIN");
-  showMsg("Đã đổi PIN");
-  sendJson(true, "Đổi PIN thành công!");
+// ================= LỆNH QUA SERIAL MONITOR (115200 baud) =================
+// Dùng khi không mở được web, ví dụ trên Wokwi. Gõ "help" để xem lệnh.
+String serialLine;
+
+void printStatus() {
+  Serial.printf("Cửa: %s | tạm khóa: %lus | sai: %d/%d | báo động: %s | PIR: %s | camera AI: %s\n",
+                isLocked ? "KHÓA" : "MỞ", lockoutRemainingSec(), failCount, MAX_FAILS,
+                alarmOn ? "BẬT" : "tắt", motion ? "có người" : "không",
+                faceLast.length() ? faceLast.c_str() : "--");
+}
+
+void runCommand(String line) {
+  line.trim();
+  if (!line.length()) return;
+  Serial.println("$ " + line);
+  int sp = line.indexOf(' ');
+  String cmd = sp < 0 ? line : line.substring(0, sp);
+  String arg = sp < 0 ? "" : line.substring(sp + 1);
+  cmd.toLowerCase();
+  arg.trim();
+  String msg;
+  if (cmd == "pin") {
+    tryUnlock(arg, "PIN qua Serial", msg);
+    Serial.println("> " + msg);
+  } else if (cmd == "lock") {
+    lockDoor("Serial");
+    Serial.println("> Đã khóa cửa (báo động nếu có vẫn tiếp tục)");
+  } else if (cmd == "doipin") {
+    int s2 = arg.indexOf(' ');
+    tryChangePin(s2 < 0 ? arg : arg.substring(0, s2), s2 < 0 ? "" : arg.substring(s2 + 1), msg);
+    Serial.println("> " + msg);
+  } else if (cmd == "status") {
+    printStatus();
+#ifdef WOKWI_SIM
+  } else if (cmd == "face") {
+    // Chỉ có ở bản Wokwi: giả lập kết quả của máy chủ AI (Wokwi không có camera)
+    aiSeenAt = millis();
+    if (arg == "?" || arg == "unknown") Serial.println("> " + applyFaceEvent("unknown", "unknown", "0.14"));
+    else if (isValidName(arg))        Serial.println("> " + applyFaceEvent("match", arg, "0.90"));
+    else                              Serial.println("> Dùng: face <Tên không dấu>  hoặc  face ?  (người lạ)");
+#endif
+  } else {
+    Serial.println("Lệnh: pin <PIN> | lock | doipin <PIN cũ> <PIN mới> | status"
+#ifdef WOKWI_SIM
+                   " | face <Tên> | face ?"
+#endif
+                   );
+  }
+}
+
+void handleSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (serialLine.length()) runCommand(serialLine);
+      serialLine = "";
+    } else if (serialLine.length() < 64) {
+      serialLine += c;
+    }
+  }
 }
 
 // ================= SETUP / LOOP =================
@@ -508,11 +1015,27 @@ void setup() {
   pinMode(PIN_PIR, INPUT);
 
   prefs.begin("smartlock", false);
-  currentPin = prefs.getString("pin", DEFAULT_PIN);
+  loadPin();
+
+  // Khôi phục bộ đếm sai; nếu đang tạm khóa lúc mất điện thì tạm khóa lại từ đầu
+  failCount = prefs.getUChar("fails", 0);
+  lockLevel = prefs.getUChar("lklv", 0);
+  if (prefs.getBool("lkon", false)) {
+    beginLockout();
+    addLog("Khởi động lại khi đang tạm khóa: tạm khóa lại " + String(lockoutDuration / 1000) + "s");
+  }
 
   lockDoor("khởi động");
+  if (usingDefaultPin) addLog("Cảnh báo: đang dùng PIN mặc định");
 
-  WiFi.softAP(AP_SSID, AP_PASS);
+#ifdef WOKWI_SIM
+  // Wokwi chỉ có mạng Wokwi-GUEST (không mật khẩu, kênh 6). Web mở được qua Wokwi Private
+  // Gateway (bản trả phí) tại http://localhost:9080 ; bản miễn phí thì thử bằng lệnh Serial.
+  WiFi.begin("Wokwi-GUEST", "", 6);
+  Serial.println("Wokwi: dang ket noi Wokwi-GUEST. Go \"help\" trong Serial Monitor de thu bang lenh.");
+#else
+  // Kênh 1, không ẩn SSID, tối đa 8 thiết bị: điện thoại, tablet /screen, ESP32-CAM, máy chủ AI...
+  WiFi.softAP(AP_SSID, AP_PASS, 1, 0, 8);
   Serial.print("WiFi: ");
   Serial.println(AP_SSID);
   Serial.print("Ban phim:   http://");
@@ -520,6 +1043,8 @@ void setup() {
   Serial.print("Man hinh:   http://");
   Serial.print(WiFi.softAPIP());
   Serial.println("/screen");
+  Serial.println("Go \"help\" trong Serial Monitor de xem lenh.");
+#endif
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/screen", HTTP_GET, handleRoot);
@@ -527,13 +1052,29 @@ void setup() {
   server.on("/unlock", HTTP_POST, handleUnlock);
   server.on("/lock", HTTP_POST, handleLock);
   server.on("/changepin", HTTP_POST, handleChangePin);
+  if (USE_FACE_AI) {
+    server.on("/face/nonce", HTTP_GET, handleFaceNonce);
+    server.on("/face/ping", HTTP_GET, handleFacePing);
+    server.on("/face", HTTP_POST, handleFace);
+  }
+  server.onNotFound(handleNotFound);
   server.begin();
 }
 
 void loop() {
   server.handleClient();
+  handleSerial();
   handleButtons();
   readSensors();
+
+  if (DEBUG_PIR) {
+    static unsigned long lastDebug = 0;
+    if (millis() - lastDebug >= 500) {
+      lastDebug = millis();
+      Serial.printf("PIR=%d | motion=%d | locked=%d | alarm=%d\n",
+                    digitalRead(PIN_PIR), motion, isLocked, alarmOn);
+    }
+  }
 
   // Tự khóa lại khi hết thời gian mở khóa
   if (!isLocked && millis() - unlockedAt >= AUTO_LOCK_MS) {

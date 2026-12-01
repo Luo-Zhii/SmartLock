@@ -1,0 +1,522 @@
+{
+  "version": 1,
+  "author": "Bùi Vũ Tuấn Anh",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-breadboard",
+      "id": "bb1",
+      "top": -118.2,
+      "left": -256.4,
+      "attrs": {}
+    },
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 105.6,
+      "left": -4.76,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led1",
+      "top": -99.6,
+      "left": 282.2,
+      "attrs": {
+        "color": "red"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led2",
+      "top": -99.6,
+      "left": 205.4,
+      "attrs": {
+        "color": "green"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn1",
+      "top": -39,
+      "left": -54.6,
+      "rotate": 90,
+      "attrs": {
+        "color": "white",
+        "xray": "1",
+        "key": "1"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": -53.65,
+      "left": 307.2,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r2",
+      "top": -53.65,
+      "left": 230.4,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led3",
+      "top": -99.6,
+      "left": 128.6,
+      "attrs": {
+        "color": "yellow"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r3",
+      "top": -53.65,
+      "left": 153.6,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay1",
+      "top": -191.8,
+      "left": -153.6,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "relay2",
+      "top": -268.6,
+      "left": -153.6,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn2",
+      "top": -38.8,
+      "left": -137.2,
+      "rotate": 270,
+      "attrs": {
+        "color": "red",
+        "xray": "1",
+        "bounce": "1"
+      }
+    },
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir1",
+      "top": -245.6,
+      "left": 2.22,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-buzzer",
+      "id": "bz1",
+      "top": -151.2,
+      "left": 69,
+      "attrs": {
+        "volume": "0.1"
+      }
+    }
+  ],
+  "connections": [
+    [
+      "esp:TX",
+      "$serialMonitor:RX",
+      "",
+      []
+    ],
+    [
+      "esp:RX",
+      "$serialMonitor:TX",
+      "",
+      []
+    ],
+    [
+      "esp:5V",
+      "bb1:1t.e",
+      "red",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "relay1:VCC",
+      "bb1:1t.d",
+      "red",
+      [
+        "h-67.2",
+        "v134.4"
+      ]
+    ],
+    [
+      "relay2:VCC",
+      "bb1:1t.c",
+      "red",
+      [
+        "h-76.8",
+        "v201.6"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "bb1:4t.e",
+      "black",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "relay2:GND",
+      "bb1:4t.c",
+      "black",
+      [
+        "h-48",
+        "v191.6"
+      ]
+    ],
+    [
+      "relay1:GND",
+      "bb1:4t.d",
+      "black",
+      [
+        "h-38.4",
+        "v124.4"
+      ]
+    ],
+    [
+      "relay1:IN",
+      "esp:26",
+      "green",
+      [
+        "v374.2"
+      ]
+    ],
+    [
+      "relay2:IN",
+      "esp:27",
+      "green",
+      [
+        "h-9.6",
+        "v460.6"
+      ]
+    ],
+    [
+      "esp:13",
+      "bb1:15t.a",
+      "green",
+      [
+        "h-143.85",
+        "v-336"
+      ]
+    ],
+    [
+      "bb1:13b.j",
+      "esp:14",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:32",
+      "bb1:22b.j",
+      "green",
+      [
+        "h-47.85",
+        "v-153.6"
+      ]
+    ],
+    [
+      "esp:33",
+      "bb1:24t.a",
+      "green",
+      [
+        "h-57.45",
+        "v-268.8"
+      ]
+    ],
+    [
+      "esp:4",
+      "pir1:GND",
+      "green",
+      [
+        "h19.2",
+        "v-192",
+        "h-57.34"
+      ]
+    ],
+    [
+      "esp:35",
+      "pir1:OUT",
+      "green",
+      [
+        "h-38.25",
+        "v-124.8",
+        "h86.54"
+      ]
+    ],
+    [
+      "esp:5V",
+      "pir1:VCC",
+      "red",
+      [
+        "h-28.65",
+        "v-259.2",
+        "h67.2"
+      ]
+    ],
+    [
+      "esp:25",
+      "bz1:2",
+      "green",
+      [
+        "h-19.05",
+        "v-144",
+        "h125.2"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "bz1:1",
+      "black",
+      [
+        "h-9.45",
+        "v-182.4",
+        "h105.6"
+      ]
+    ],
+    [
+      "btn1:1.l",
+      "bb1:24t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn1:2.l",
+      "bb1:22t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn1:1.r",
+      "bb1:24b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn1:2.r",
+      "bb1:22b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn2:1.l",
+      "bb1:13b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn2:2.l",
+      "bb1:15b.h",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn2:1.r",
+      "bb1:13t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "btn2:2.r",
+      "bb1:15t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r1:1",
+      "bb1:57t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r1:2",
+      "bb1:63t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r2:1",
+      "bb1:49t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r2:2",
+      "bb1:55t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led1:A",
+      "bb1:57t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led1:C",
+      "bb1:56t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led2:A",
+      "bb1:49t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led2:C",
+      "bb1:48t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r3:1",
+      "bb1:41t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "r3:2",
+      "bb1:47t.c",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led3:A",
+      "bb1:41t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "led3:C",
+      "bb1:40t.b",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "bz1:1",
+      "bb1:35t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "bz1:2",
+      "bb1:36t.a",
+      "",
+      [
+        "$bb"
+      ]
+    ],
+    [
+      "bb1:56t.e",
+      "esp:22",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:23",
+      "bb1:63t.e",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "bb1:55t.e",
+      "esp:18",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:19",
+      "bb1:48t.e",
+      "green",
+      [
+        "h0"
+      ]
+    ],
+    [
+      "esp:17",
+      "bb1:47t.e",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "bb1:40t.e",
+      "esp:16",
+      "green",
+      [
+        "h0"
+      ]
+    ]
+  ],
+  "dependencies": {}
+}

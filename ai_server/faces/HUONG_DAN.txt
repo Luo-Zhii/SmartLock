@@ -1,0 +1,9 @@
+Mỗi người một thư mục, tên thư mục là tên hiện trên khóa (chữ không dấu, số, khoảng trắng, _ - .):
+
+  faces/Uy/anh1.jpg, anh2.jpg, ...
+  faces/Duy/anh1.jpg, ...
+  faces/Dung/anh1.jpg, ...
+
+Mỗi người 5-15 ảnh chụp chính diện, đủ sáng, có vài ảnh hơi nghiêng trái/phải.
+Hoặc chụp thẳng từ ESP32-CAM:  python face_ai.py enroll-cam --name Duy
+Sau đó chạy:                   python face_ai.py enroll

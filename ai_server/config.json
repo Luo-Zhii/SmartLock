@@ -1,0 +1,14 @@
+{
+  "cam_url": "http://192.168.4.50",
+  "cam_key": "nhom08-cam-key",
+  "lock_url": "http://192.168.4.1",
+  "lock_secret": "nhom08-doi-chuoi-bi-mat-nay",
+  "threshold": 0.363,
+  "det_score": 0.85,
+  "min_face_px": 60,
+  "confirm_frames": 3,
+  "unknown_frames": 5,
+  "cooldown_s": 8,
+  "interval_s": 0.3,
+  "ping_s": 5
+}

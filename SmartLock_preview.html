@@ -3,80 +3,90 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smart Lock</title>
+<title>Smart Lock – Xem trước</title>
 <style>
 :root{--bg:#0b0d11;--card:#151a21;--card2:#1a2029;--line:#242c37;--line2:#2c3644;--txt:#e7ecf2;--muted:#8a95a6;--faint:#5f6b7c;--blue:#4c8dff;--green:#34d399;--red:#f87171;--amber:#fbbf24}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
+html{background:var(--bg)}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:radial-gradient(900px 620px at 50% -10%,#17202d 0%,var(--bg) 55%) fixed;color:var(--txt);min-height:100vh;padding:20px 16px 44px;-webkit-font-smoothing:antialiased}
 .wrap{max-width:380px;margin:0 auto}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
-.brand{display:flex;align-items:center;gap:11px}
-.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#3b82f6,#1e40af);display:flex;align-items:center;justify-content:center;font-size:19px;box-shadow:0 6px 18px rgba(59,130,246,.35)}
-.brand h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.2px}
-.brand p{font-size:11.5px;color:var(--muted);margin:2px 0 0}
-.live{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 11px}
-.live i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(52,211,153,.18)}
-.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.03),0 12px 30px rgba(0,0,0,.35)}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#3b82f6,#1e40af);display:flex;align-items:center;justify-content:center;font-size:19px;flex:none}
+.brand h1{font-size:16px;font-weight:600;margin:0}
+.brand p{font-size:12px;color:var(--muted);margin:2px 0 0}
+.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 11px;flex:none}
+.live i{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.live.off i{background:var(--red)}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px}
 .status{text-align:center}
-.label{font-size:10.5px;font-weight:600;letter-spacing:1.6px;color:var(--faint);text-transform:uppercase;display:flex;align-items:center;justify-content:center;gap:7px}
-.label i{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.label{font-size:11px;font-weight:600;letter-spacing:1.6px;color:var(--faint);text-transform:uppercase}
 #big{font-size:38px;font-weight:700;letter-spacing:1px;margin:14px 0 4px;font-variant-numeric:tabular-nums}
 #smsg{min-height:20px;font-size:14px;color:var(--muted);margin:0 0 14px}
 .c-red{color:var(--red)}.c-green{color:var(--green)}.c-yellow{color:var(--amber)}
 .blink{animation:bl .5s steps(1) infinite}
 @keyframes bl{50%{opacity:.25}}
 .chips{display:flex;gap:8px;justify-content:center}
-.chip{flex:1;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 6px;font-size:12px;color:var(--muted)}
+.chip{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 6px;font-size:12px;color:var(--muted)}
+#sAi{display:none;margin-top:8px}
+#sAi.ok{color:var(--green)}#sAi.bad{color:var(--red)}
+#warn{display:none;margin-top:12px;padding:10px 12px;border-radius:12px;font-size:13px;color:var(--amber);background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3)}
 .panel{margin-top:14px}
 #dots{font-size:26px;letter-spacing:6px;text-align:center;height:38px;line-height:38px;color:var(--muted)}
 #dots span.on{color:var(--blue)}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-top:2px}
-.pad button{height:62px;font-size:22px;font-weight:500;border:1px solid var(--line2);border-radius:14px;background:linear-gradient(180deg,#1c232d,#161b23);color:var(--txt);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 2px 6px rgba(0,0,0,.25);cursor:pointer;transition:transform .06s ease,background .15s ease,border-color .15s ease}
-.pad button:active{transform:scale(.95);background:#232c38;border-color:#33404f}
-.pad .ok{border-color:rgba(52,211,153,.32);background:linear-gradient(180deg,rgba(52,211,153,.16),rgba(52,211,153,.07));color:var(--green)}
-.pad .clr{border-color:rgba(248,113,113,.3);background:linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07));color:var(--red)}
-#msg{min-height:22px;margin:13px 0 2px;text-align:center;font-size:13.5px}
+#tries{text-align:center;font-size:12px;color:var(--amber);min-height:16px;margin-bottom:6px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+.pad button{height:62px;font-size:22px;font-weight:500;border:1px solid var(--line2);border-radius:14px;background:linear-gradient(180deg,#1c232d,#161b23);color:var(--txt);cursor:pointer;touch-action:manipulation}
+.pad button:active{transform:scale(.95);background:#232c38}
+.pad .ok{border-color:rgba(52,211,153,.32);background:rgba(52,211,153,.12);color:var(--green)}
+.pad .clr{border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.1);color:var(--red)}
+#msg{min-height:22px;margin:13px 0 2px;text-align:center;font-size:14px}
 .ok-msg{color:var(--green)}.err-msg{color:var(--red)}
-.btn{width:100%;padding:13px;border:1px solid rgba(76,141,255,.4);border-radius:12px;background:linear-gradient(180deg,rgba(76,141,255,.18),rgba(76,141,255,.08));color:var(--blue);font-size:15px;font-weight:600;cursor:pointer;margin-top:10px;transition:filter .15s ease}
-.btn:active{filter:brightness(1.15)}
+.btn{width:100%;min-height:46px;padding:12px;border:1px solid rgba(76,141,255,.4);border-radius:12px;background:rgba(76,141,255,.12);color:var(--blue);font-size:15px;font-weight:600;cursor:pointer;margin-top:10px}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-top:12px;overflow:hidden}
-summary{padding:14px 16px;font-size:14px;font-weight:500;cursor:pointer;color:var(--txt);list-style:none;display:flex;align-items:center;justify-content:space-between}
+summary{min-height:46px;padding:14px 16px;font-size:14px;font-weight:500;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"▾";color:var(--muted);font-size:12px;transition:transform .2s}
+summary::after{content:"▾";color:var(--muted);font-size:12px}
 details[open] summary::after{transform:rotate(180deg)}
 .dbody{padding:0 16px 16px}
-input{padding:12px;margin:5px 0;border-radius:11px;border:1px solid var(--line2);width:100%;font-size:15px;background:var(--bg);color:var(--txt);outline:none}
+input{padding:12px;margin:5px 0;border-radius:11px;border:1px solid var(--line2);width:100%;font-size:16px;background:var(--bg);color:var(--txt);outline:none}
 input:focus{border-color:var(--blue)}
-.btn.small{width:auto;padding:10px 22px;margin-top:4px}
-#log{list-style:none;padding:0;margin:4px 0 0;font-size:12.5px;color:var(--muted)}
-#log li{padding:8px 0;border-bottom:1px solid var(--line)}
+.hint{font-size:12px;color:var(--muted);margin:4px 0 0}
+#log{list-style:none;padding:0;margin:4px 0 0;font-size:13px;color:var(--muted)}
+#log li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #log li:last-child{border-bottom:none}
 body.screen-only{padding:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
 body.screen-only header{display:none}
 body.screen-only .wrap{width:100%;max-width:92vw}
-body.screen-only .ctrl{display:none}
+body.screen-only .ctrl,body.screen-only #warn{display:none!important}
 body.screen-only .status{padding:26px 20px}
 body.screen-only #big{font-size:16vw}
 body.screen-only #smsg{font-size:4.5vw;min-height:6vw}
 body.screen-only .chip{font-size:3.6vw}
+.demo{margin-top:12px;padding:12px 14px;border:1px dashed var(--line2);border-radius:14px;font-size:13px;color:var(--muted)}
+.demo .btn{margin-top:8px}
+body.screen-only .demo{display:none}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
 <div class="brand"><div class="logo">🔒</div><div><h1>Smart Lock</h1><p>ESP32 · Điều khiển cửa</p></div></div>
-<div class="live"><i></i>Trực tuyến</div>
+<div class="live" id="live"><i></i><span id="liveTxt">Trực tuyến</span></div>
 </header>
 <div class="card status">
-<div class="label"><i></i>Trạng thái cửa</div>
+<div class="label">Trạng thái cửa</div>
 <div id="big">...</div>
 <div id="smsg"></div>
 <div class="chips"><div class="chip" id="sMotion">--</div><div class="chip" id="sAlarm">--</div></div>
+<div class="chip" id="sAi">--</div>
 </div>
+<div id="warn">⚠️ Khóa đang dùng PIN mặc định. Hãy đổi PIN ở mục "Đổi mã PIN" bên dưới.</div>
 <div class="ctrl">
 <div class="panel">
 <div id="dots">----</div>
+<div id="tries"></div>
 <div class="pad">
 <button onclick="press(1)">1</button><button onclick="press(2)">2</button><button onclick="press(3)">3</button>
 <button onclick="press(4)">4</button><button onclick="press(5)">5</button><button onclick="press(6)">6</button>
@@ -86,12 +96,16 @@ body.screen-only .chip{font-size:3.6vw}
 <div id="msg"></div>
 <button class="btn" onclick="lockNow()">Khóa ngay</button>
 </div>
+<div class="demo"><b>Giả lập camera AI (chỉ có ở bản xem trước)</b>
+<button class="btn" onclick="face('match','Duy','0.91');refresh()">👤 Duy đứng trước camera</button>
+<button class="btn" onclick="face('unknown','unknown','0.14');refresh()">❓ Người lạ đứng trước camera</button></div>
 <details>
 <summary>Đổi mã PIN</summary>
 <div class="dbody">
-<input id="oldPin" type="password" inputmode="numeric" placeholder="PIN cũ">
-<input id="newPin" type="password" inputmode="numeric" placeholder="PIN mới (4-8 số)">
-<button class="btn small" onclick="changePin()">Lưu</button>
+<input id="oldPin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN cũ">
+<input id="newPin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN mới (4-8 số)">
+<p class="hint">Không dùng PIN dễ đoán như 0000, 1111, 1234, 4321.</p>
+<button class="btn" onclick="changePin()">Lưu</button>
 </div>
 </details>
 <details open>
@@ -101,37 +115,119 @@ body.screen-only .chip{font-size:3.6vw}
 </div>
 </div>
 <script>
-let pin='';
-function $(id){return document.getElementById(id);}
-function show(){const n=pin.length;if(!n){$('dots').textContent='----';return;}let h='';for(let i=0;i<n;i++)h+='<span class="on">●</span>';$('dots').innerHTML=h;}
-function press(k){if(pin.length<8){pin+=k;show();}}
-function clr(){pin='';show();}
-function msg(t,ok){$('msg').textContent=t;$('msg').className=ok?'ok-msg':'err-msg';}
-function big(text,cls){$('big').textContent=text;$('big').className=cls;}
-const state={locked:true,alarm:false,lockout:0,motion:true,hasPir:true,
-  log:['21:32:05 — Cửa đã khóa','21:14:50 — Mở khóa bằng mã PIN','20:58:11 — Phát hiện chuyển động']};
-function now(){return new Date().toTimeString().slice(0,8);}
-function render(){
-  const j=state;
-  if(j.alarm)big('! ALARM !','c-red blink');
-  else if(j.lockout>0)big('WAIT '+j.lockout+'s','c-yellow');
-  else if(j.locked)big('LOCKED','c-red');
-  else big('OPEN','c-green');
-  $('smsg').textContent = j.locked ? 'Mời nhập mã PIN...' : 'Đã mở khóa';
-  $('sMotion').textContent = j.hasPir?(j.motion?'🚶 Có người':'🚶 Không có ai'):'🚶 --';
-  $('sAlarm').textContent = j.alarm?'🚨 BÁO ĐỘNG':'🔕 Bình thường';
-  $('log').innerHTML = j.log.map(l=>'<li>'+l+'</li>').join('');
+// BẢN XEM TRƯỚC: mô phỏng ESP32 ngay trong trình duyệt (không cần board).
+// PIN mặc định 1234. Thêm ?screen vào địa chỉ để xem chế độ /screen.
+if(location.pathname === '/screen' || location.search.indexOf('screen') >= 0) document.body.classList.add('screen-only');
+let pin = '';
+function $(id){ return document.getElementById(id); }
+function show(){
+  const d = $('dots'); d.textContent = '';
+  if(!pin.length){ d.textContent = '----'; return; }
+  for(let i=0;i<pin.length;i++){ const s=document.createElement('span'); s.className='on'; s.textContent='●'; d.appendChild(s); }
 }
-function send(){
-  if(pin.length<4){msg('PIN phải có 4-8 chữ số',false);return;}
-  const ok = pin==='1234';
-  state.locked=!ok; state.motion=false;
-  state.log.unshift(now()+' — '+(ok?'Mở khóa bằng mã PIN':'Nhập sai mã PIN'));
-  msg(ok?'Đã mở khóa':'Sai mã PIN',ok); clr(); render();
+function press(k){ if(pin.length < 8){ pin += k; show(); } }
+function clr(){ pin = ''; show(); }
+function msg(t, ok){ $('msg').textContent = t; $('msg').className = ok ? 'ok-msg' : 'err-msg'; }
+function online(on){ $('live').className = on ? 'live' : 'live off'; $('liveTxt').textContent = on ? 'Trực tuyến' : 'Mất kết nối'; }
+function mmss(s){ return s >= 60 ? Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') : s + 's'; }
+
+// ---- "ESP32" giả lập: cùng luật với smartlock.ino ----
+const MAX_FAILS=3, LOCKOUT_MS=30000, AUTO_LOCK_MS=5000, ALARM_MS=15000, MSG_MS=4000;
+const t0 = Date.now(); const ms = () => Date.now() - t0;
+const S = {pin:'1234', locked:true, unlockedAt:0, fails:0, level:0, lockUntil:0, alarmUntil:0,
+           motion:false, smsg:'', smsgAt:0, log:[], aiSeen:0, faceLast:'', faceAt:0, unk:0, unkAt:0};
+function up(){ const s=Math.floor(ms()/1000); return [s/3600,s/60%60,s%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':'); }
+function addLog(m){ S.log.unshift(up()+' '+m); S.log = S.log.slice(0,8); }
+function showMsg(m){ S.smsg=m; S.smsgAt=ms(); }
+function lockoutSec(){ return S.lockUntil > ms() ? Math.floor((S.lockUntil-ms())/1000)+1 : 0; }
+function isValid(p){ return /^[0-9]{4,8}$/.test(p); }
+function isWeak(p){ let same=1,upq=1,dn=1; for(let i=1;i<p.length;i++){ if(p[i]!==p[0]) same=0; if(+p[i]!==+p[i-1]+1) upq=0; if(+p[i]!==+p[i-1]-1) dn=0; } return !!(same||upq||dn); }
+function startAlarm(r){ if(S.alarmUntil<=ms()) addLog('BÁO ĐỘNG: '+r); S.alarmUntil = ms()+ALARM_MS; }
+function stopAlarm(){ if(S.alarmUntil>ms()){ S.alarmUntil=0; addLog('Tắt báo động'); } }
+function lockDoor(src){ S.locked=true; addLog('Khóa cửa ('+src+')'); showMsg('Đã khóa cửa'); }
+function registerFail(where){
+  S.fails++; addLog('Sai PIN lần '+S.fails+' ('+where+')');
+  if(S.fails >= MAX_FAILS){
+    S.fails=0; S.level++; const d = LOCKOUT_MS * Math.pow(2, Math.min(S.level-1, 4));
+    S.lockUntil = ms()+d; showMsg('Sai PIN quá 3 lần!'); startAlarm('sai PIN 3 lần');
+    return 'Sai 3 lần! Tạm khóa '+(d/1000)+'s';
+  }
+  showMsg('Sai PIN! '+S.fails+'/'+MAX_FAILS); return 'Sai PIN! Còn '+(MAX_FAILS-S.fails)+' lần thử';
 }
-function lockNow(){state.locked=true;state.log.unshift(now()+' — Cửa đã khóa');msg('Đã khóa',true);render();}
-function changePin(){msg('Đã đổi mã PIN (demo)',true);}
-render();
+function face(ev, name, score){
+  S.aiSeen = ms(); S.faceAt = ms();
+  if(ev==='match'){ S.faceLast=name; S.unk=0; S.fails=0; S.level=0; S.lockUntil=0; S.locked=false; S.unlockedAt=ms();
+    stopAlarm(); addLog('Mở khóa (khuôn mặt '+name+' '+score+')'); showMsg('Xin chào '+name+'! Mời vào'); return; }
+  S.faceLast='Người lạ'; if(!S.unkAt || ms()-S.unkAt>60000){ S.unkAt=ms(); S.unk=0; }
+  S.unk++; addLog('Camera AI: người lạ lần '+S.unk); showMsg('Người lạ trước cửa!');
+  if(S.unk>=3 && S.locked && S.alarmUntil<=ms()){ startAlarm('Camera AI thấy người lạ 3 lần'); S.unk=0; S.unkAt=0; }
+}
+setInterval(()=>{ S.aiSeen = ms(); }, 5000); S.aiSeen = 1;
+const api = {
+  '/unlock': d => {
+    const r=lockoutSec(); if(r) return {ok:false,msg:'Sai quá nhiều lần! Thử lại sau '+r+'s'};
+    const p=(d.pin||'').trim(); if(!isValid(p)) return {ok:false,msg:'PIN không hợp lệ (chỉ 4-8 chữ số)'};
+    if(p===S.pin){ S.fails=0; S.level=0; S.locked=false; S.unlockedAt=ms(); stopAlarm(); addLog('Mở khóa (PIN trên web)'); showMsg('Mời vào!'); return {ok:true,msg:'Mở khóa thành công!'}; }
+    return {ok:false,msg:registerFail('mở khóa')};
+  },
+  '/lock': () => { lockDoor('web'); return {ok:true,msg:'Đã khóa cửa'}; },
+  '/changepin': d => {
+    const r=lockoutSec(); if(r) return {ok:false,msg:'Đang bị tạm khóa, thử lại sau '+r+'s'};
+    const o=(d.old||'').trim(), n=(d.new||'').trim();
+    if(!isValid(o) || o!==S.pin) return {ok:false,msg:'PIN cũ không đúng. '+registerFail('đổi PIN')};
+    S.fails=0; S.level=0;
+    if(!isValid(n)) return {ok:false,msg:'PIN mới phải gồm 4-8 chữ số'};
+    if(isWeak(n)) return {ok:false,msg:'PIN mới quá dễ đoán (vd 0000, 1234, 4321)'};
+    if(n===o) return {ok:false,msg:'PIN mới phải khác PIN cũ'};
+    S.pin=n; addLog('Đã đổi PIN'); showMsg('Đã đổi PIN'); return {ok:true,msg:'Đổi PIN thành công!'};
+  }
+};
+function tick(){
+  if(!S.locked && ms()-S.unlockedAt >= AUTO_LOCK_MS) lockDoor('tự động');
+  if(S.alarmUntil && S.alarmUntil<=ms()){ S.alarmUntil=0; addLog('Tắt báo động'); }
+}
+function status(){
+  tick();
+  return {locked:S.locked, lockout:lockoutSec(), fails:S.fails, maxFails:MAX_FAILS, weakPin:S.pin==='1234',
+          hasPir:true, motion:S.motion, ai:{on:true, online: ms()-S.aiSeen < 15000, last:S.faceLast, ago:Math.floor((ms()-S.faceAt)/1000), need2fa:0}, alarm:S.alarmUntil>ms(), msg: ms()-S.smsgAt < MSG_MS ? S.smsg : '', log:S.log};
+}
+async function post(url, data){ return api[url](data); }
+addLog('Khóa cửa (khởi động)'); addLog('Cảnh báo: đang dùng PIN mặc định');
+
+async function send(){
+  if(pin.length < 4){ msg('PIN phải có 4-8 chữ số', false); return; }
+  const j = await post('/unlock', {pin});
+  msg(j.msg, j.ok); clr(); refresh();
+}
+async function lockNow(){ const j = await post('/lock', {}); msg(j.msg, j.ok); refresh(); }
+async function changePin(){
+  const o = $('oldPin'), n = $('newPin');
+  if(!/^[0-9]{4,8}$/.test(n.value.trim())){ msg('PIN mới phải gồm 4-8 chữ số', false); return; }
+  const j = await post('/changepin', {old:o.value, new:n.value});
+  msg(j.msg, j.ok); o.value = ''; n.value = ''; refresh();
+}
+function big(text, cls){ $('big').textContent = text; $('big').className = cls; }
+function refresh(){
+  const j = status();
+  online(true);
+  if(j.alarm) big('! ALARM !', 'c-red blink');
+  else if(j.lockout > 0) big('WAIT ' + mmss(j.lockout), 'c-yellow');
+  else if(j.locked) big('LOCKED', 'c-red');
+  else big('OPEN', 'c-green');
+  $('smsg').textContent = j.msg || (j.motion && j.locked ? 'Mời nhập mã PIN...' : '');
+  $('sMotion').textContent = !j.hasPir ? '🚶 --' : (!j.locked ? '🚶 Đã mở' : (j.motion ? '🚶 Có người' : '🚶 Không có ai'));
+  $('sAlarm').textContent = j.alarm ? '🚨 BÁO ĐỘNG' : '🔕 Bình thường';
+  $('tries').textContent = j.fails > 0 && j.lockout == 0 ? 'Còn ' + (j.maxFails - j.fails) + ' lần thử' : '';
+  $('warn').style.display = j.weakPin ? 'block' : 'none';
+  const a = j.ai, ai = $('sAi');
+  ai.style.display = 'block';
+  let t = a.online ? '🤖 Camera AI: trực tuyến' : '🤖 Camera AI: mất kết nối';
+  if(a.last) t += ' · ' + a.last + ' (' + a.ago + 's trước)';
+  ai.textContent = t; ai.className = 'chip ' + (a.online ? 'ok' : 'bad');
+  const ul = $('log'); ul.textContent = '';
+  j.log.forEach(l => { const li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
+}
+show(); refresh(); setInterval(refresh, 1000);
 </script>
 </body>
 </html>
