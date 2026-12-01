@@ -4,9 +4,9 @@
 
 | MSSV | Họ tên |
 |---|---|
-| A47304 | Vũ Hữu Uy |
+| A49040 | Bùi Vũ Tuấn Anh |
+| A48274 | Nguyễn Anh Đức |
 | A48496 | Nguyễn Đức Duy |
-| A47162 | Trần Văn Dũng |
 
 ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng thái** và **bàn phím số**. Người dùng kết nối điện thoại vào WiFi đó, nhập đúng PIN thì ESP32 kích relay để mở khóa và LED xanh sáng. Nhập sai thì LED đỏ nháy. Sai nhiều lần thì hệ thống tạm khóa và báo động.
 
