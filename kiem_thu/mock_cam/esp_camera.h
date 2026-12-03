@@ -13,3 +13,4 @@ inline esp_err_t esp_camera_init(const camera_config_t* c) { g_cam_cfg = *c; ret
 inline camera_fb_t* esp_camera_fb_get() { static uint8_t jpg[] = {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9}; static camera_fb_t fb{jpg, sizeof jpg}; g_fb_out++; return &fb; }
 inline void esp_camera_fb_return(camera_fb_t*) { g_fb_out--; }
 inline bool psramFound() { return true; }
+inline void* ps_malloc(size_t n) { return malloc(n); }

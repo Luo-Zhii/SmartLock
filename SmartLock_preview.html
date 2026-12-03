@@ -56,6 +56,24 @@ input:focus{border-color:var(--blue)}
 #log{list-style:none;padding:0;margin:4px 0 0;font-size:13px;color:var(--muted)}
 #log li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #log li:last-child{border-bottom:none}
+.cam{margin-top:12px;padding:14px}
+.camhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.view{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#0e1218;border:1px solid var(--line)}
+.view img{display:block;width:100%;height:100%;object-fit:cover}
+#camOff{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:12px;text-align:center;font-size:14px;color:var(--muted)}
+.view.off #camOff{display:flex}.view.off img{visibility:hidden}
+.tbtn{min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--muted);font-size:13px;cursor:pointer;flex:none}
+.tbtn.on{color:var(--amber);border-color:rgba(251,191,36,.4)}
+.camfoot{display:flex;justify-content:flex-end;margin-top:10px}
+#evl{display:none;margin-top:14px}
+.evs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.evs a{display:block;min-width:0;color:var(--muted);text-decoration:none;font-size:11px}
+.evs img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#0e1218;border:1px solid var(--line)}
+.evs span{display:block;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.evs .hot span{color:var(--red)}
+body.screen-only .cam{padding:14px}
+body.screen-only .view{width:min(100%,64vh);margin:0 auto}
+body.screen-only .camfoot,body.screen-only #evl{display:none!important}
 body.screen-only{padding:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
 body.screen-only header{display:none}
 body.screen-only .wrap{width:100%;max-width:92vw}
@@ -81,6 +99,12 @@ body.screen-only .demo{display:none}
 <div id="smsg"></div>
 <div class="chips"><div class="chip" id="sMotion">--</div><div class="chip" id="sAlarm">--</div></div>
 <div class="chip" id="sAi">--</div>
+</div>
+<div class="card cam">
+<div class="camhead"><div class="label">📷 Camera trước cửa</div><div class="live off" id="camLive"><i></i><span id="camTxt">Đang chờ</span></div></div>
+<div class="view off" id="view"><img id="camImg" alt="Camera trước cửa"><div id="camOff">Chưa thấy ESP32-CAM (192.168.4.50)</div></div>
+<div class="camfoot"><button class="tbtn" id="flashBtn" onclick="flash()">💡 Đèn</button></div>
+<div id="evl"><div class="label">Ảnh sự kiện</div><div class="evs" id="evs"></div></div>
 </div>
 <div id="warn">⚠️ Khóa đang dùng PIN mặc định. Hãy đổi PIN ở mục "Đổi mã PIN" bên dưới.</div>
 <div class="ctrl">
@@ -142,11 +166,11 @@ function showMsg(m){ S.smsg=m; S.smsgAt=ms(); }
 function lockoutSec(){ return S.lockUntil > ms() ? Math.floor((S.lockUntil-ms())/1000)+1 : 0; }
 function isValid(p){ return /^[0-9]{4,8}$/.test(p); }
 function isWeak(p){ let same=1,upq=1,dn=1; for(let i=1;i<p.length;i++){ if(p[i]!==p[0]) same=0; if(+p[i]!==+p[i-1]+1) upq=0; if(+p[i]!==+p[i-1]-1) dn=0; } return !!(same||upq||dn); }
-function startAlarm(r){ if(S.alarmUntil<=ms()) addLog('BÁO ĐỘNG: '+r); S.alarmUntil = ms()+ALARM_MS; }
+function startAlarm(r){ if(S.alarmUntil<=ms()){ addLog('BÁO ĐỘNG: '+r); snap('bao-dong'); } S.alarmUntil = ms()+ALARM_MS; }
 function stopAlarm(){ if(S.alarmUntil>ms()){ S.alarmUntil=0; addLog('Tắt báo động'); } }
 function lockDoor(src){ S.locked=true; addLog('Khóa cửa ('+src+')'); showMsg('Đã khóa cửa'); }
 function registerFail(where){
-  S.fails++; addLog('Sai PIN lần '+S.fails+' ('+where+')');
+  S.fails++; addLog('Sai PIN lần '+S.fails+' ('+where+')'); snap('sai-pin');
   if(S.fails >= MAX_FAILS){
     S.fails=0; S.level++; const d = LOCKOUT_MS * Math.pow(2, Math.min(S.level-1, 4));
     S.lockUntil = ms()+d; showMsg('Sai PIN quá 3 lần!'); startAlarm('sai PIN 3 lần');
@@ -154,8 +178,23 @@ function registerFail(where){
   }
   showMsg('Sai PIN! '+S.fails+'/'+MAX_FAILS); return 'Sai PIN! Còn '+(MAX_FAILS-S.fails)+' lần thử';
 }
+// Camera giả lập: vẽ khung hình SVG thay cho ảnh JPEG của ESP32-CAM
+S.ev = []; S.evSeq = 0;
+function scene(who, color, time){
+  const head = who ? '<circle cx="160" cy="105" r="38" fill="'+color+'" opacity=".85"/><rect x="104" y="150" width="112" height="90" rx="40" fill="'+color+'" opacity=".85"/>' : '';
+  const box = who ? '<rect x="112" y="58" width="96" height="100" fill="none" stroke="'+color+'" stroke-width="3"/><text x="112" y="50" fill="'+color+'" font-size="16" font-family="sans-serif">'+who+'</text>' : '';
+  return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240"><rect width="320" height="240" fill="#1d2430"/><rect x="230" y="20" width="70" height="200" fill="#283141"/><circle cx="242" cy="125" r="4" fill="#8a95a6"/>'+head+box+'<text x="10" y="230" fill="#e7ecf2" font-size="12" font-family="monospace">ESP32-CAM '+time+'</text></svg>');
+}
+let camWho = '', camColor = '#34d399', camWhoAt = 0;
+function snap(tag){
+  const who = tag==='nguoi-la' ? 'Người lạ' : tag.startsWith('mat-') ? tag.slice(4) : tag==='sai-pin' || tag==='pir' || tag==='bao-dong' || tag==='mo-pin' ? '?' : '';
+  S.ev.unshift({i:++S.evSeq, t:tag, at:ms(), img:scene(who==='?' ? ' ' : who, tag.startsWith('mat-') || tag==='mo-pin' ? '#34d399' : '#f87171', up())});
+  S.ev = S.ev.slice(0,6);
+}
 function face(ev, name, score){
   S.aiSeen = ms(); S.faceAt = ms();
+  camWho = ev==='match' ? name : 'Người lạ'; camColor = ev==='match' ? '#34d399' : '#f87171'; camWhoAt = ms();
+  snap(ev==='match' ? 'mat-'+name : 'nguoi-la');
   if(ev==='match'){ S.faceLast=name; S.unk=0; S.fails=0; S.level=0; S.lockUntil=0; S.locked=false; S.unlockedAt=ms();
     stopAlarm(); addLog('Mở khóa (khuôn mặt '+name+' '+score+')'); showMsg('Xin chào '+name+'! Mời vào'); return; }
   S.faceLast='Người lạ'; if(!S.unkAt || ms()-S.unkAt>60000){ S.unkAt=ms(); S.unk=0; }
@@ -167,7 +206,7 @@ const api = {
   '/unlock': d => {
     const r=lockoutSec(); if(r) return {ok:false,msg:'Sai quá nhiều lần! Thử lại sau '+r+'s'};
     const p=(d.pin||'').trim(); if(!isValid(p)) return {ok:false,msg:'PIN không hợp lệ (chỉ 4-8 chữ số)'};
-    if(p===S.pin){ S.fails=0; S.level=0; S.locked=false; S.unlockedAt=ms(); stopAlarm(); addLog('Mở khóa (PIN trên web)'); showMsg('Mời vào!'); return {ok:true,msg:'Mở khóa thành công!'}; }
+    if(p===S.pin){ S.fails=0; S.level=0; S.locked=false; S.unlockedAt=ms(); stopAlarm(); addLog('Mở khóa (PIN trên web)'); snap('mo-pin'); showMsg('Mời vào!'); return {ok:true,msg:'Mở khóa thành công!'}; }
     return {ok:false,msg:registerFail('mở khóa')};
   },
   '/lock': () => { lockDoor('web'); return {ok:true,msg:'Đã khóa cửa'}; },
@@ -189,6 +228,7 @@ function tick(){
 function status(){
   tick();
   return {locked:S.locked, lockout:lockoutSec(), fails:S.fails, maxFails:MAX_FAILS, weakPin:S.pin==='1234',
+          cam:{online:true, ev:S.ev.map(e => ({i:e.i, t:e.t, ago:Math.floor((ms()-e.at)/1000), img:e.img}))},
           hasPir:true, motion:S.motion, ai:{on:true, online: ms()-S.aiSeen < 15000, last:S.faceLast, ago:Math.floor((ms()-S.faceAt)/1000), need2fa:0}, alarm:S.alarmUntil>ms(), msg: ms()-S.smsgAt < MSG_MS ? S.smsg : '', log:S.log};
 }
 async function post(url, data){ return api[url](data); }
@@ -205,6 +245,29 @@ async function changePin(){
   if(!/^[0-9]{4,8}$/.test(n.value.trim())){ msg('PIN mới phải gồm 4-8 chữ số', false); return; }
   const j = await post('/changepin', {old:o.value, new:n.value});
   msg(j.msg, j.ok); o.value = ''; n.value = ''; refresh();
+}
+let flashOn = false, evKey = '';
+const EV = {'pir':'Có người','bao-dong':'Báo động','nguoi-la':'Người lạ','sai-pin':'Sai PIN','mo-pin':'Mở bằng PIN'};
+function flash(){ flashOn = !flashOn; $('flashBtn').classList.toggle('on', flashOn); }
+function evName(t){ return t.startsWith('mat-') ? t.slice(4) : (EV[t] || t); }
+function ago(s){ return s < 60 ? s + 's' : s < 3600 ? Math.floor(s/60) + ' phút' : Math.floor(s/3600) + ' giờ'; }
+function renderCam(c){
+  $('camLive').className = c.online ? 'live' : 'live off';
+  $('camTxt').textContent = c.online ? 'Trực tuyến' : 'Mất kết nối';
+  $('view').classList.remove('off');
+  $('camImg').src = scene(ms()-camWhoAt < 4000 ? camWho : '', camColor, up());
+  const box = $('evs'), k = c.ev.map(e => e.i).join(',');
+  $('evl').style.display = c.ev.length ? 'block' : 'none';
+  if(k !== evKey){
+    evKey = k; box.textContent = '';
+    c.ev.forEach(e => {
+      const a = document.createElement('a'), im = document.createElement('img'), sp = document.createElement('span');
+      a.href = e.img; a.target = '_blank'; a.rel = 'noopener';
+      if(e.t === 'nguoi-la' || e.t === 'bao-dong' || e.t === 'sai-pin') a.className = 'hot';
+      im.alt = evName(e.t); im.src = e.img; a.append(im, sp); box.appendChild(a);
+    });
+  }
+  [...box.children].forEach((a, n) => { a.lastChild.textContent = evName(c.ev[n].t) + ' · ' + ago(c.ev[n].ago); });
 }
 function big(text, cls){ $('big').textContent = text; $('big').className = cls; }
 function refresh(){
@@ -224,6 +287,7 @@ function refresh(){
   let t = a.online ? '🤖 Camera AI: trực tuyến' : '🤖 Camera AI: mất kết nối';
   if(a.last) t += ' · ' + a.last + ' (' + a.ago + 's trước)';
   ai.textContent = t; ai.className = 'chip ' + (a.online ? 'ok' : 'bad');
+  renderCam(j.cam);
   const ul = $('log'); ul.textContent = '';
   j.log.forEach(l => { const li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
 }

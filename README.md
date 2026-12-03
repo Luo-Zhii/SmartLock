@@ -1,4 +1,4 @@
-# 🔐 SmartLock – Khóa cửa thông minh nhập PIN trên Web + AI nhận diện khuôn mặt (ESP32) · Bản final
+# 🔐 SmartLock – Khóa cửa thông minh có Camera AI nhận diện khuôn mặt (ESP32 + ESP32-CAM) · Bản final
 
 Đề tài IoT của **Nhóm 08** (Đại học Thăng Long, môn Internet of Things, GVHD Nguyễn Hùng Cường): **Khóa cửa thông minh kết hợp nhập mật khẩu (PIN Code) trên Web**, trọng tâm là *bảo mật & xử lý chuỗi*.
 
@@ -8,11 +8,19 @@
 | A48274 | Nguyễn Anh Đức |
 | A48496 | Nguyễn Đức Duy |
 
-ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng thái** và **bàn phím số**. Người dùng kết nối điện thoại vào WiFi đó, nhập đúng PIN thì ESP32 kích relay để mở khóa và LED xanh sáng. Nhập sai thì LED đỏ nháy. Sai nhiều lần thì hệ thống tạm khóa và báo động.
+Hệ thống gồm **3 phần, cả 3 đều bắt buộc**:
 
-**Mới ở bản final: AI nhận diện khuôn mặt.** Một ESP32-CAM gắn ở cửa chụp ảnh, máy chủ AI (laptop, Python + OpenCV) nhận diện bằng mạng nơ-ron YuNet + SFace. Người đã đăng ký nhìn vào camera là cửa mở (hoặc mặt + PIN ở chế độ 2 lớp); người lạ 3 lần trong 60 giây thì báo động. Kết quả gửi về khóa được ký HMAC-SHA256 trên nonce dùng một lần nên không giả mạo được.
+| Phần | Phần cứng | Làm gì |
+|---|---|---|
+| 📷 **Camera** | ESP32-CAM AI-Thinker (OV2640) | Mắt của khóa: cấp ảnh cho AI, **hình trực tiếp trước cửa** trên web, **tự chụp ảnh sự kiện** (người lạ, sai PIN, báo động, có người trước cửa, mở cửa) |
+| 🤖 **Máy chủ AI** | Laptop (Python + OpenCV) | Nhận diện khuôn mặt bằng YuNet + SFace: người đã đăng ký nhìn camera là cửa mở, người lạ 3 lần trong 60 giây thì báo động |
+| 🔒 **Khóa** | ESP32 DevKit V1 + relay, LED, còi, nút, PIR trên breadboard | Phát WiFi `SmartLock-ESP32`, web điều khiển có bàn phím PIN, kiểm chữ ký kết quả AI, đóng/mở chốt cửa |
 
-**Lắp trên breadboard, không cần màn hình OLED.** Phần bắt buộc chỉ gồm ESP32, breadboard, Relay 2 kênh, LED xanh, LED đỏ và dây cắm. Còi buzzer, LED vàng, 2 nút và PIR là phần tùy chọn.
+Ba phần nói chuyện với nhau qua WiFi do khóa phát. **ESP32-CAM không có dây tín hiệu nối sang ESP32**, chỉ cần cấp nguồn 5V + GND: xem hình ở mục [ESP32-CAM: cắm dây & nạp code](#-esp32-cam-cắm-dây--nạp-code).
+
+Mở cửa bằng **khuôn mặt** (hoặc mặt + PIN ở chế độ 2 lớp) hoặc bằng **PIN** trên điện thoại. Kết quả AI gửi về khóa được ký HMAC-SHA256 trên nonce dùng một lần nên không giả mạo được. Sai PIN nhiều lần thì tạm khóa và báo động; mọi sự kiện quan trọng đều có ảnh chụp từ camera để xem lại.
+
+![Cắm dây ESP32-CAM](docs/esp32cam_noi_day.png)
 
 > 📄 **Báo cáo:** [`Bao_cao_IOT_Nhom08_final.docx`](Bao_cao_IOT_Nhom08_final.docx) (bản PDF: [`Bao_cao_IOT_Nhom08_final.pdf`](Bao_cao_IOT_Nhom08_final.pdf)). **Mô tả hệ thống:** [`SmartLock_MoTa_HeThong.pdf`](SmartLock_MoTa_HeThong.pdf).
 >
@@ -26,6 +34,7 @@ ESP32 tự phát WiFi và chạy một Web Server gồm **màn hình trạng th�
 
 - [Cải tiến so với bản lần 1](#-cải-tiến-so-với-bản-lần-1)
 - [AI nhận diện khuôn mặt](#-ai-nhận-diện-khuôn-mặt)
+- [ESP32-CAM: cắm dây & nạp code](#-esp32-cam-cắm-dây--nạp-code)
 - [Tính năng](#-tính-năng)
 - [Cấu trúc thư mục](#-cấu-trúc-thư-mục)
 - [Linh kiện](#-linh-kiện)
@@ -67,15 +76,17 @@ Rà lại hồ sơ lần 1 (file `smartlock.ino` đã nộp, bản Wokwi, video 
 
 Giao diện web thêm: dòng "Còn N lần thử", đếm ngược dạng phút:giây khi bị tạm khóa lâu, chấm "Trực tuyến / Mất kết nối", ô nhập chữ 16px (iPhone không tự phóng to), nút cao tối thiểu 46px.
 
-Bản final đã biên dịch bằng Arduino CLI với esp32 core **3.3.12**, bật `--warnings all`, không có cảnh báo: code khóa chiếm **73%** flash, **14%** RAM; code ESP32-CAM (board AI Thinker ESP32-CAM) chiếm **32%** flash, **18%** RAM.
+Bản final đã biên dịch bằng Arduino CLI với esp32 core **3.3.12**, bật `--warnings all`, không có cảnh báo: code khóa chiếm **73%** flash, **14%** RAM; code ESP32-CAM (board AI Thinker ESP32-CAM) chiếm **32%** flash, **18%** RAM. Số liệu này đo trước khi thêm hình trực tiếp + ảnh sự kiện (03/12); phần camera mới chưa biên dịch lại và chưa chạy trên mạch thật.
 
 ## 🤖 AI nhận diện khuôn mặt
 
 ```
 ESP32-CAM 192.168.4.50 ──ảnh JPEG──► Máy chủ AI (laptop) ──kết quả ký HMAC──► Khóa ESP32 192.168.4.1
-     (chỉ chụp ảnh)                  YuNet tìm mặt                          kiểm chữ ký
-                                     SFace → vector 128 chiều               mở cửa / báo động
-                                     cosine ≥ 0.363 = người quen
+  chụp ảnh /capture                  YuNet tìm mặt                          kiểm chữ ký
+  ảnh sự kiện /event                 SFace → vector 128 chiều               mở cửa / báo động
+        ▲    │                       cosine ≥ 0.363 = người quen                 │
+        │    └──── hình trực tiếp + ảnh sự kiện ──► Điện thoại ◄── web ──────────┤
+        └──────────── lệnh chụp ảnh sự kiện (camera hỏi /cam/poll mỗi 0.5s) ─────┘
 ```
 
 Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần router hay Internet. AI chạy trên laptop chứ không chạy trên ESP32-CAM vì mô hình SFace ~37MB lớn hơn nhiều so với bộ nhớ của ESP32-CAM, và ví dụ camera của esp32 core 3.x không còn mã nhận diện mặt.
@@ -93,7 +104,7 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
 
 **Chạy:**
 
-1. Nạp `SmartLockCam/SmartLockCam.ino` cho ESP32-CAM (board **AI Thinker ESP32-CAM**, nạp qua đế ESP32-CAM-MB). Cấp điện vào chân **5V** và **GND** từ thanh nguồn breadboard (không dùng chân `VCC`/`3V3`), hoặc để trên đế MB và cắm cáp micro USB riêng. Thử: `http://192.168.4.50/?key=nhom08-cam-key`.
+1. Nạp và cắm nguồn cho ESP32-CAM theo mục [ESP32-CAM: cắm dây & nạp code](#-esp32-cam-cắm-dây--nạp-code). Thử: `http://192.168.4.50/?key=nhom08-cam-key`.
 2. Laptop vào WiFi `SmartLock-ESP32`, rồi:
    ```bash
    cd ai_server
@@ -103,7 +114,56 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
    ```
    Có ảnh sẵn thì đặt vào `ai_server/faces/<Tên>/` rồi chạy `python face_ai.py enroll`. Thử 1 ảnh: `python face_ai.py check anh.jpg`.
 
-**Đã chạy thử trên máy tính** (camera giả + khóa giả, ảnh mẫu của OpenCV có xoay/đổi sáng): người đã đăng ký đạt cosine 0.867–0.964 (6/6 đúng), người lạ 0.110–0.171 (8/8 đúng); gói tin phát lại, sai chữ ký, đổi tên, tên chứa HTML đều bị từ chối; HMAC của C++ và Python khớp nhau; tốc độ ~35ms/ảnh 640×480 trên Core i5-1035G1. **Chưa chạy trên ESP32-CAM thật.**
+**Đã chạy thử trên máy tính** (phần nhận diện, camera giả + khóa giả, ảnh mẫu của OpenCV có xoay/đổi sáng): người đã đăng ký đạt cosine 0.867–0.964 (6/6 đúng), người lạ 0.110–0.171 (8/8 đúng); gói tin phát lại, sai chữ ký, đổi tên, tên chứa HTML đều bị từ chối; HMAC của C++ và Python khớp nhau; tốc độ ~35ms/ảnh 640×480 trên Core i5-1035G1. **Chưa chạy trên ESP32-CAM thật.**
+
+## 📷 ESP32-CAM: cắm dây & nạp code
+
+### Khi chạy: chỉ cắm nguồn
+
+ESP32-CAM **không nối dây tín hiệu nào sang ESP32 khóa**. Nó tự vào WiFi `SmartLock-ESP32` với IP cố định `192.168.4.50`; khóa, máy chủ AI và điện thoại lấy ảnh qua WiFi.
+
+![Cắm dây ESP32-CAM khi chạy](docs/esp32cam_noi_day.png)
+
+| Cách | Cắm gì | Ghi chú |
+|---|---|---|
+| **A (khuyên dùng)** | ESP32-CAM cắm chồng lên đế **ESP32-CAM-MB**, cáp micro USB từ đế vào **cốc sạc 5V/2A** (hoặc pin dự phòng) | Không cần dây nào khác. Đế MB cũng là mạch nạp code |
+| **B** | Chân **5V** của ESP32-CAM → thanh **+** breadboard, chân **GND** → thanh **−** | Thanh + phải là nguồn 5V/2A rời (module nguồn breadboard); thanh − nối chung GND với ESP32 khóa |
+
+- **Không** cấp từ chân `3V3` của ESP32, **không** dùng chân `VCC` của ESP32-CAM làm đầu vào, **không** lấy chung một cổng USB laptop với ESP32 khóa: camera + WiFi kéo ~300mA, sụt áp là ESP32-CAM khởi động lại (`Brownout detector`).
+- Chân in trên từng hãng có thể đổi chỗ: luôn dò theo **chữ in cạnh chân** (`5V`, `GND`).
+- Gắn camera cao ~1,5 m, ngay cạnh cửa, mặt người cách 0,5–1,5 m, tránh đèn/cửa sổ phía sau lưng người (ngược sáng). Trời tối bấm nút **💡 Đèn** trên web để bật đèn flash GPIO4.
+
+### Nạp code (một lần)
+
+![Nạp code ESP32-CAM](docs/esp32cam_nap_code.png)
+
+1. Arduino IDE: board **AI Thinker ESP32-CAM**, *PSRAM: Enabled*. Mở `SmartLockCam/SmartLockCam.ino`. Không cần thư viện ngoài (`esp_camera`, `HTTPClient` có sẵn trong gói esp32).
+2. **Đế ESP32-CAM-MB:** cắm cáp micro USB (loại có dữ liệu) vào laptop, chọn cổng, Upload. Treo ở `Connecting....` thì giữ nút **IO0** trên đế, bấm nhả **RST**, rồi thả IO0.
+3. **Mạch USB-TTL** (nếu không có đế MB):
+
+   | USB-TTL | ESP32-CAM | Ghi chú |
+   |---|---|---|
+   | 5V | 5V | Nguồn |
+   | GND | GND | |
+   | TX | U0R (GPIO3) | Nối chéo |
+   | RX | U0T (GPIO1) | Nối chéo |
+   | — | IO0 → GND | Chỉ khi nạp; nạp xong rút dây này rồi bấm RST |
+
+   Gạt jumper của mạch USB-TTL sang 3.3V (mức tín hiệu).
+4. Nạp xong bấm RST, Serial Monitor 115200 in `Camera: http://192.168.4.50/?key=nhom08-cam-key`. Bật khóa ESP32 trước hoặc sau đều được: camera tự kết nối lại mỗi 5 giây.
+
+**Kiểm tra đã cắm đúng:** trang khóa `http://192.168.4.1` có khung **📷 Camera trước cửa** với chấm xanh "Trực tuyến" và hình trực tiếp; nhật ký có dòng "Camera ESP32-CAM đã kết nối".
+
+### Camera dùng vào đâu
+
+| Việc | Cách làm |
+|---|---|
+| **Nhận diện khuôn mặt** | Máy chủ AI lấy `/capture` mỗi 0.3 giây → người quen mở cửa, người lạ báo động |
+| **Hình trực tiếp trên web** | Khung "📷 Camera trước cửa" trên trang khóa (cả trang `/screen` gắn ở cửa, để người đứng ngoài canh mặt vào khung hình) |
+| **Ảnh sự kiện** | Khóa đánh số sự kiện, camera hỏi `GET /cam/poll` mỗi 0.5 giây rồi chụp và giữ 8 ảnh gần nhất trong PSRAM. Web hiện 6 ảnh mới nhất, bấm vào để xem cỡ lớn |
+| **Đèn flash** | Nút 💡 Đèn trên web bật/tắt LED GPIO4 khi trời tối |
+
+Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **báo động**, **PIR thấy người đến** khi cửa đang khóa, **mở cửa** bằng khuôn mặt (ghi tên) hoặc bằng PIN.
 
 ## ✨ Tính năng
 
@@ -120,6 +180,8 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
 | *(Tùy chọn)* Nút EXIT / LOCK | EXIT mở cửa từ trong nhà. LOCK khóa ngay và tắt báo động |
 | *(Tùy chọn)* Còi buzzer | Kêu "bíp - bíp" khi báo động (chân D25) |
 | **AI nhận diện khuôn mặt** | ESP32-CAM + máy chủ AI: người quen nhìn camera là mở (hoặc mặt + PIN), người lạ 3 lần/60 giây thì báo động. Web có ô "🤖 Camera AI" |
+| **📷 Hình trực tiếp trước cửa** | Trang khóa có khung camera tự làm mới, chấm trạng thái camera, nút bật đèn flash |
+| **📸 Ảnh sự kiện** | Người lạ, sai PIN, báo động, có người đến, mở cửa đều được ESP32-CAM chụp lại; web hiện 6 ảnh gần nhất |
 | *(Tùy chọn)* Cảm biến người | PIR phát hiện người: LED vàng sáng, hiện "Mời nhập mã PIN...". Cửa đang khóa mà PIR bắt được 3 lần chuyển động trong 15 giây thì báo động |
 
 ## 📁 Cấu trúc thư mục
@@ -129,7 +191,10 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
 ├── SmartLock/
 │   └── smartlock.ino            # Mã nguồn Arduino cho khóa ESP32 (không cần thư viện ngoài)
 ├── SmartLockCam/
-│   └── SmartLockCam.ino         # Mã nguồn ESP32-CAM: vào WiFi của khóa, cho lấy ảnh /capture
+│   └── SmartLockCam.ino         # Mã nguồn ESP32-CAM: ảnh cho AI + web, chụp ảnh sự kiện theo lệnh của khóa
+├── docs/
+│   ├── esp32cam_noi_day.png     # Hình cắm dây ESP32-CAM khi chạy (chỉ nguồn 5V + GND)
+│   └── esp32cam_nap_code.png    # Hình nạp code ESP32-CAM (đế MB hoặc USB-TTL)
 ├── ai_server/
 │   ├── face_ai.py               # Máy chủ AI: enroll / enroll-cam / check / run
 │   ├── config.json              # Địa chỉ camera, khóa, chuỗi bí mật, ngưỡng
@@ -159,6 +224,9 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
 
 | Linh kiện | Mức | SL | Vai trò |
 |---|---|---|---|
+| ESP32-CAM AI-Thinker (OV2640) | bắt buộc | 1 | Camera trước cửa: nhận diện mặt, hình trực tiếp, ảnh sự kiện |
+| Đế nạp ESP32-CAM-MB + cáp micro USB + cốc sạc 5V/2A | bắt buộc | 1 | Nạp code và cấp nguồn riêng cho camera |
+| Laptop chạy Python 3.9+ | bắt buộc | 1 | Máy chủ AI nhận diện khuôn mặt |
 | ESP32 DevKit V1 + cáp Micro USB | bắt buộc | 1 | Bộ xử lý, phát WiFi, chạy Web Server |
 | Relay 2 kênh 5V | bắt buộc | 1 | CH1: chốt khóa · CH2: đầu ra báo động |
 | LED đỏ + điện trở 220Ω | bắt buộc | 1 + 1 | Đang khóa, sai PIN, báo động |
@@ -170,8 +238,6 @@ Tất cả dùng chung WiFi `SmartLock-ESP32` do khóa phát, không cần route
 | Nút nhấn | tùy chọn | 2 | EXIT, LOCK |
 | Còi buzzer (loại nhỏ, ≤ 20mA) | tùy chọn | 1 | Kêu "bíp - bíp" khi báo động |
 | PIR HC-SR501 | tùy chọn | 1 | Phát hiện người lảng vảng trước cửa đang khóa |
-| ESP32-CAM AI-Thinker (OV2640) + đế nạp ESP32-CAM-MB | AI | 1 | Chụp ảnh khuôn mặt trước cửa |
-| Laptop chạy Python 3.9+ | AI | 1 | Máy chủ AI nhận diện khuôn mặt |
 
 Không dùng: OLED, DHT11, quang trở, chiết áp.
 
@@ -234,12 +300,14 @@ Quy tắc: linh kiện có chân trần (LED, điện trở, nút, còi) cắm t
 | 0 | Cắm ESP32 lên breadboard, mặt chip lên, USB quay về phía mình. Nạp code, mở web | Web hiện `LOCKED` và khung vàng "đang dùng PIN mặc định" |
 | 1 | **LED đỏ**: D23 → điện trở 220Ω → chân dài, chân ngắn → D22 | LED đỏ sáng. Nhập sai PIN thì nháy 3 lần |
 | 2 | **LED xanh**: D18 → điện trở 220Ω → chân dài, chân ngắn → D19 | Nhập `1234` thì LED xanh nháy rồi sáng, sau 5 giây tắt |
-| 3 | **Relay**: VCC → thanh + (VIN), GND → thanh − (GND), IN1 → D26, IN2 → D27 | Mở khóa thì relay 1 kêu "tách". Sai 3 lần thì relay 2 đóng 15 giây. **Đủ đề bài** 🎉 |
-| 4 | *(tùy chọn)* **LED vàng**: D17 (+) / D16 (−), chú ý đúng cực | Sáng khi có người hoặc trong lúc tạm khóa |
-| 5 | *(tùy chọn)* **Nút**: EXIT → D32 / D33, LOCK → D13 / D14 (chân chéo) | EXIT mở khóa. LOCK khóa và tắt báo động |
-| 6 | *(tùy chọn)* **Còi buzzer**: (+) → D25, (−) → thanh − (GND) | Nhập sai 3 lần thì còi kêu "bíp - bíp" trong lúc báo động |
-| 7 | *(tùy chọn)* **PIR**: VCC → thanh + (VIN), GND → D4, OUT → D35 | Sau 30 giây khởi động, vẫy tay thì LED vàng sáng. Đang khóa mà vẫy 3 lần trong 15 giây thì báo động |
-| 8 | Rà lại toàn bộ breadboard | Không có chân linh kiện nào cắm nhầm hàng hoặc chạm sang hàng bên cạnh |
+| 3 | **Relay**: VCC → thanh + (VIN), GND → thanh − (GND), IN1 → D26, IN2 → D27 | Mở khóa thì relay 1 kêu "tách". Sai 3 lần thì relay 2 đóng 15 giây |
+| 4 | **ESP32-CAM**: đã nạp `SmartLockCam.ino`, cắm lên đế MB + cốc sạc 5V/2A riêng (hoặc 5V/GND vào nguồn rời). **Không nối dây nào sang ESP32 khóa** ([hình](docs/esp32cam_noi_day.png)) | Web có hình trực tiếp, chấm camera xanh. Nhập sai PIN thì có ảnh "Sai PIN" |
+| 5 | **Máy chủ AI**: laptop vào WiFi `SmartLock-ESP32`, `python face_ai.py run` | Ô "🤖 Camera AI: trực tuyến". Người đã đăng ký nhìn camera thì cửa mở |
+| 6 | *(tùy chọn)* **LED vàng**: D17 (+) / D16 (−), chú ý đúng cực | Sáng khi có người hoặc trong lúc tạm khóa |
+| 7 | *(tùy chọn)* **Nút**: EXIT → D32 / D33, LOCK → D13 / D14 (chân chéo) | EXIT mở khóa. LOCK khóa và tắt báo động |
+| 8 | *(tùy chọn)* **Còi buzzer**: (+) → D25, (−) → thanh − (GND) | Nhập sai 3 lần thì còi kêu "bíp - bíp" trong lúc báo động |
+| 9 | *(tùy chọn)* **PIR**: VCC → thanh + (VIN), GND → D4, OUT → D35 | Sau 30 giây khởi động, vẫy tay thì LED vàng sáng và camera chụp ảnh "Có người". Đang khóa mà vẫy 3 lần trong 15 giây thì báo động |
+| 10 | Rà lại toàn bộ breadboard | Không có chân linh kiện nào cắm nhầm hàng hoặc chạm sang hàng bên cạnh |
 
 > ⚠️ Các lỗ trong cùng một hàng 5 lỗ được nối thông với nhau, đừng cắm 2 chân của cùng một linh kiện vào cùng hàng. Còi nối vào GND thật. Không cắm vào TX0/RX0/D12.
 
@@ -254,6 +322,7 @@ Quy tắc: linh kiện có chân trần (LED, điện trở, nút, còi) cắm t
 4. Mở `SmartLock/smartlock.ino`, chọn board **ESP32 Dev Module** và chọn đúng cổng.
 5. Bấm **Upload**. Nếu báo lỗi `Failed to connect`, hãy giữ nút **BOOT** cho đến khi thấy chữ `Writing...`.
 6. Mở Serial Monitor ở **115200 baud** rồi bấm **EN**.
+7. Nạp `SmartLockCam/SmartLockCam.ino` cho ESP32-CAM theo mục [ESP32-CAM: cắm dây & nạp code](#-esp32-cam-cắm-dây--nạp-code), rồi chạy máy chủ AI theo mục [AI nhận diện khuôn mặt](#-ai-nhận-diện-khuôn-mặt).
 
 Driver: Windows cần cài CP210x hoặc CH340. Linux chạy lệnh `sudo usermod -aG dialout $USER` rồi đăng nhập lại.
 
@@ -303,7 +372,7 @@ Nút nhấn nối 2 chân **chéo nhau** (cột 15 nửa trên với cột 13 n�
 ## 📱 Sử dụng
 
 1. Trên điện thoại, kết nối WiFi **`SmartLock-ESP32`**, mật khẩu **`12345678`**. Nên tắt 4G.
-2. Mở **http://192.168.4.1** để thấy màn hình ảo và bàn phím. Lần đầu nhập PIN mặc định **`1234`**, rồi **đổi PIN ngay** ở mục "Đổi mã PIN".
+2. Mở **http://192.168.4.1** để thấy màn hình ảo, **hình camera trước cửa**, ảnh sự kiện và bàn phím. Lần đầu nhập PIN mặc định **`1234`**, rồi **đổi PIN ngay** ở mục "Đổi mã PIN".
 3. *(Tùy chọn)* Trên một điện thoại hoặc tablet thứ 2 gắn ở cửa, mở **http://192.168.4.1/screen** để làm màn hình hiển thị (thay OLED).
 
 | Trạng thái | LED đỏ | LED xanh | LED vàng | Còi | Relay 1 | Relay 2 | Màn hình web |
@@ -373,12 +442,16 @@ Các hằng số ở đầu file `smartlock.ino`:
 | `/face/nonce` | GET | — | Cấp nonce dùng 1 lần cho máy chủ AI |
 | `/face/ping` | GET | — | Máy chủ AI báo còn hoạt động |
 | `/face` | POST | `event`, `name`, `score`, `sig` | Kết quả nhận diện có chữ ký HMAC |
+| `/cam/poll` | GET | `key` | ESP32-CAM hỏi mỗi 0.5 giây; trả text `seq N` + các dòng `id tag` cần chụp |
+
+Trên ESP32-CAM (`192.168.4.50`, đều cần `?key=`): `/capture` ảnh JPEG mới, `/event?i=N` ảnh sự kiện số N, `/flash?on=1` bật đèn, `/` trang xem camera; `/status` không cần key.
 
 Ví dụ phản hồi của `/status` (không bao giờ có PIN hay mã băm):
 
 ```json
 {"locked":true,"lockout":0,"fails":1,"maxFails":3,"weakPin":true,"hasPir":true,"motion":false,
- "alarm":false,"msg":"Sai PIN! 1/3","ai":{"on":true,"online":true,"last":"Duy","ago":12,"need2fa":0},"log":["00:01:20 Sai PIN lần 1 (mở khóa)","00:00:00 Khóa cửa (khởi động)"]}
+ "alarm":false,"msg":"Sai PIN! 1/3","ai":{"on":true,"online":true,"last":"Duy","ago":12,"need2fa":0},
+ "cam":{"online":true,"src":"http://192.168.4.50","key":"nhom08-cam-key","ev":[{"i":3,"t":"sai-pin","ago":40}]},"log":["00:01:20 Sai PIN lần 1 (mở khóa)","00:00:00 Khóa cửa (khởi động)"]}
 ```
 
 ## 🛡 Bảo mật & xử lý chuỗi
@@ -401,7 +474,8 @@ Ví dụ phản hồi của `/status` (không bao giờ có PIN hay mã băm):
 | Tự khóa lại | Khóa sau 5 giây | Quên khóa cửa |
 | Xác thực kết quả AI | HMAC-SHA256 + nonce 128 bit dùng 1 lần, sống 10 giây | Giả lệnh "mở cửa", phát lại gói tin |
 | Kiểm tra tên từ AI | `isValidName()`: 1–24 ký tự chữ không dấu, số, `_ - .` | Chèn mã vào nhật ký/web |
-| Khóa truy cập camera | ESP32-CAM chỉ trả ảnh khi có `?key=` đúng | Xem trộm camera |
+| Khóa truy cập camera | ESP32-CAM chỉ trả ảnh khi có `?key=` đúng; trang khóa đưa key cho trình duyệt đã vào WiFi của khóa | Thiết bị lạ dò thẳng camera mà không qua trang khóa |
+| Lệnh chụp từ khóa | `/cam/poll` cần key, lệnh cũ hơn 3 giây bị bỏ | Ảnh chụp sai thời điểm |
 
 Ước tính thời gian dò hết PIN qua `/unlock`:
 
@@ -444,8 +518,11 @@ Kiểm thử này tìm ra và đã sửa lỗi chống dội nút nhấn (mục 
 | 8 | Đổi PIN thành `2580`, rút điện rồi cắm lại | `2580` mở được, `1234` bị từ chối, khung cảnh báo PIN mặc định biến mất |
 | 9 | Đang khóa, vẫy tay trước PIR 3 lần trong 15 giây | Báo động PIR |
 | 10 | Đang báo động, bấm "Khóa ngay" trên web | Báo động vẫn tiếp tục |
-| 11 | Thành viên đã đăng ký nhìn vào ESP32-CAM | Cửa mở trong khoảng 1–2 giây, web "Xin chào Duy! Mời vào" |
-| 12 | Người lạ đứng trước camera 3 lần trong 60 giây | Báo động |
+| 11 | Thành viên đã đăng ký nhìn vào ESP32-CAM | Cửa mở trong khoảng 1–2 giây, web "Xin chào Duy! Mời vào", có ảnh sự kiện ghi tên |
+| 12 | Người lạ đứng trước camera 3 lần trong 60 giây | Báo động, ảnh "Người lạ" + "Báo động" hiện trên web |
+| 14 | Mở trang khóa | Khung "📷 Camera trước cửa" có hình trực tiếp, chấm xanh "Trực tuyến" |
+| 15 | Nhập sai PIN 1 lần | Trong ~1 giây có ảnh "Sai PIN" trong mục Ảnh sự kiện |
+| 16 | Rút nguồn ESP32-CAM | Sau ~5 giây chấm camera đỏ "Mất kết nối", khóa vẫn mở được bằng PIN |
 | 13 | `curl` gửi `POST /face` với chữ ký bịa, hoặc gửi lại gói cũ | Bị từ chối, cửa không mở |
 
 Bản đầy đủ 37 kịch bản kiểm thử nằm trong file hướng dẫn HTML và báo cáo.
@@ -468,7 +545,9 @@ Bản đầy đủ 37 kịch bản kiểm thử nằm trong file hướng dẫn 
 | Web "Camera AI: mất kết nối" | Laptop vào WiFi `SmartLock-ESP32` và chạy `python face_ai.py run` |
 | Khóa báo "Chữ ký sai" dù đúng người | `lock_secret` trong `config.json` phải giống hệt `FACE_SECRET` trong code khóa |
 | Nhận nhầm / không nhận ra | Đủ sáng (bật flash `/flash?on=1`), đăng ký lại 15 ảnh tại đúng chỗ đứng, chỉnh `threshold` |
-| ESP32-CAM khởi động lại liên tục | Nguồn yếu: dùng sạc 5V/2A, dây ngắn |
+| ESP32-CAM khởi động lại liên tục | Nguồn yếu: dùng sạc 5V/2A riêng, dây ngắn, không lấy chung USB với khóa |
+| Khung camera "Chưa thấy ESP32-CAM" | Camera chưa vào WiFi: kiểm tra nguồn 5V, Serial của camera phải in `Camera: http://192.168.4.50`; điện thoại phải đang ở WiFi `SmartLock-ESP32` |
+| Có hình trực tiếp nhưng không có ảnh sự kiện | Board không có PSRAM hoặc chưa chọn *PSRAM: Enabled* khi nạp; `CAM_KEY` ở hai file `.ino` phải giống nhau |
 
 ## 🚧 Hạn chế & hướng phát triển
 

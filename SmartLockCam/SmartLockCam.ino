@@ -1,12 +1,18 @@
 /*
  * CAMERA CHO KHÓA CỬA THÔNG MINH - ESP32-CAM (AI-Thinker, cảm biến OV2640)
  *
- * Nhiệm vụ: vào WiFi do khóa phát (SmartLock-ESP32) với IP cố định 192.168.4.50
- * và cho máy chủ AI lấy ảnh JPEG để nhận diện khuôn mặt.
+ * Camera là "mắt" của khóa, có 3 việc:
+ *   1. Cho máy chủ AI lấy ảnh JPEG để nhận diện khuôn mặt (người quen -> mở cửa, người lạ -> báo động)
+ *   2. Hình trực tiếp trước cửa trên trang điều khiển của khóa (http://192.168.4.1)
+ *   3. Chụp ẢNH SỰ KIỆN: cứ 0.5 giây hỏi khóa GET /cam/poll; khóa có sự kiện
+ *      (người lạ, sai PIN, báo động, có người trước cửa, mở cửa) thì camera chụp và giữ
+ *      8 ảnh gần nhất trong PSRAM để xem lại trên trang khóa.
+ * Vào WiFi do khóa phát (SmartLock-ESP32) với IP cố định 192.168.4.50.
  *
  *   GET /             trang xem camera (tự làm mới ảnh)            cần ?key=CAM_KEY
  *   GET /capture      1 ảnh JPEG 640x480                          cần ?key=CAM_KEY
  *   GET /flash?on=1   bật/tắt đèn flash GPIO4 (khi trời tối)        cần ?key=CAM_KEY
+ *   GET /event?i=N    ảnh sự kiện số N (do khóa đánh số)            cần ?key=CAM_KEY
  *   GET /status       JSON: uptime, RSSI, số ảnh đã chụp (không cần key)
  *
  * Việc nhận diện chạy ở máy chủ AI (ai_server/face_ai.py), không chạy trên ESP32-CAM:
@@ -14,10 +20,14 @@
  *
  * Arduino IDE: board "AI Thinker ESP32-CAM", PSRAM Enabled.
  * Nạp code qua đế ESP32-CAM-MB (cổng micro USB) hoặc mạch USB-TTL (nối IO0 xuống GND khi nạp).
+ * Cắm dây khi chạy: chỉ cần nguồn 5V + GND (đế MB cắm USB, hoặc chân 5V/GND vào thanh nguồn
+ * breadboard). KHÔNG có dây tín hiệu nối sang ESP32 khóa: hai mạch nói chuyện qua WiFi.
+ * Sơ đồ: docs/esp32cam_noi_day.png, docs/esp32cam_nap_code.png
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <HTTPClient.h>
 #include "esp_camera.h"
 
 // ===== WiFi của khóa =====
@@ -26,6 +36,7 @@ const char* WIFI_PASS = "12345678";
 const IPAddress CAM_IP(192, 168, 4, 50);   // IP cố định để máy chủ AI biết chỗ lấy ảnh
 const IPAddress GATEWAY(192, 168, 4, 1);   // chính là con khóa ESP32
 const IPAddress SUBNET(255, 255, 255, 0);
+const char* LOCK_POLL_URL = "http://192.168.4.1/cam/poll?key=";
 
 // Khóa truy cập ảnh: máy chủ AI gửi kèm ?key=... (đặt giống CAM_KEY trong ai_server/config.json)
 const char* CAM_KEY = "nhom08-cam-key";
@@ -53,6 +64,14 @@ WebServer server(80);
 unsigned long frames = 0;
 unsigned long lastWifiTry = 0;
 bool cameraOk = false;
+
+// ===== Ảnh sự kiện: 8 ảnh gần nhất trong PSRAM =====
+const int EV_MAX = 8;
+const unsigned long POLL_MS = 500;
+struct CamEvent { long id; uint8_t* buf; size_t len; };
+CamEvent events[EV_MAX];
+long lockSeq = -1;                 // số sự kiện cuối đã xử lý (-1 = chưa đồng bộ với khóa)
+unsigned long lastPoll = 0;
 
 const char VIEW_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">
@@ -96,6 +115,78 @@ void handleCapture() {
   server.send(200, "image/jpeg", "");
   server.sendContent((const char*)fb->buf, fb->len);
   esp_camera_fb_return(fb);
+}
+
+// Chụp 1 ảnh cho sự kiện số id của khóa, chép sang PSRAM (bộ đệm camera phải trả lại ngay)
+void snapEvent(long id, const String& tag) {
+  if (!cameraOk || !psramFound()) return;
+  camera_fb_t* fb = esp_camera_fb_get();
+  if (!fb) return;
+  uint8_t* copy = (uint8_t*)ps_malloc(fb->len);
+  if (copy) memcpy(copy, fb->buf, fb->len);
+  size_t len = fb->len;
+  esp_camera_fb_return(fb);
+  if (!copy) return;
+  frames++;
+  CamEvent& e = events[id % EV_MAX];
+  if (e.buf) free(e.buf);
+  e.id = id; e.buf = copy; e.len = len;
+  Serial.println("Anh su kien #" + String(id) + " " + tag);
+}
+
+void clearEvents() {
+  for (CamEvent& e : events) {
+    if (e.buf) free(e.buf);
+    e.buf = nullptr; e.len = 0; e.id = 0;
+  }
+}
+
+void handleEvent() {
+  if (!keyOk()) return;
+  long id = server.arg("i").toInt();
+  CamEvent& e = events[(id > 0 ? id : 0) % EV_MAX];
+  if (id <= 0 || e.id != id || !e.buf) { server.send(404, "text/plain", "Khong co anh"); return; }
+  server.sendHeader("Cache-Control", "max-age=86400");
+  server.setContentLength(e.len);
+  server.send(200, "image/jpeg", "");
+  server.sendContent((const char*)e.buf, e.len);
+}
+
+// Trả lời của khóa (text): dòng đầu "seq N", mỗi dòng sau "id tag" là một sự kiện cần chụp
+void applyPoll(const String& body) {
+  int nl = body.indexOf('\n');
+  String head = nl < 0 ? body : body.substring(0, nl);
+  if (!head.startsWith("seq ")) return;
+  long seq = head.substring(4).toInt();
+  if (lockSeq < 0 || seq < lockSeq) {      // camera vừa bật, hoặc khóa vừa khởi động lại
+    if (seq < lockSeq) clearEvents();
+    lockSeq = seq;
+    return;
+  }
+  int pos = nl + 1;
+  while (nl >= 0 && pos < (int)body.length()) {
+    int end = body.indexOf('\n', pos);
+    if (end < 0) end = body.length();
+    String line = body.substring(pos, end);
+    pos = end + 1;
+    int sp = line.indexOf(' ');
+    if (sp <= 0) continue;
+    long id = line.substring(0, sp).toInt();
+    if (id > lockSeq) snapEvent(id, line.substring(sp + 1));
+  }
+  lockSeq = seq;
+}
+
+// Hỏi khóa mỗi 0.5 giây: vừa báo "camera còn sống", vừa nhận lệnh chụp ảnh sự kiện
+void pollLock() {
+  if (WiFi.status() != WL_CONNECTED || millis() - lastPoll < POLL_MS) return;
+  lastPoll = millis();
+  HTTPClient http;
+  http.setConnectTimeout(800);
+  http.setTimeout(800);
+  if (!http.begin(String(LOCK_POLL_URL) + CAM_KEY)) return;
+  if (http.GET() == 200) applyPoll(http.getString());
+  http.end();
 }
 
 void handleFlash() {
@@ -165,6 +256,7 @@ void setup() {
 
   server.on("/", HTTP_GET, handleView);
   server.on("/capture", HTTP_GET, handleCapture);
+  server.on("/event", HTTP_GET, handleEvent);
   server.on("/flash", HTTP_GET, handleFlash);
   server.on("/status", HTTP_GET, handleStatus);
   server.begin();
@@ -174,4 +266,5 @@ void setup() {
 void loop() {
   keepWifi();
   server.handleClient();
+  pollLock();
 }

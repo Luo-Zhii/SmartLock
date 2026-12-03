@@ -1,5 +1,9 @@
 /*
- * KHÓA CỬA THÔNG MINH - NHẬP PIN TRÊN WEB (ESP32) - BẢN CẢI TIẾN (FINAL)
+ * KHÓA CỬA THÔNG MINH CÓ CAMERA AI (ESP32 + ESP32-CAM) - BẢN CẢI TIẾN (FINAL)
+ *   - ESP32-CAM    : mắt của khóa (file SmartLockCam.ino) - hình trực tiếp trước cửa trên web,
+ *                    ảnh cho máy chủ AI nhận diện khuôn mặt, tự chụp ẢNH SỰ KIỆN khi có người lạ,
+ *                    sai PIN, báo động, có người trước cửa, mở cửa
+ *   - Máy chủ AI   : nhận diện mặt (YuNet + SFace), người quen -> mở cửa, người lạ -> báo động
  *   - Relay kênh 1 : chốt khóa cửa (relay đóng = mở khóa)
  *   - Relay kênh 2 : đầu ra báo động (bật trong lúc báo động)
  *   - LED xanh     : đã mở khóa / nháy khi nhập đúng PIN
@@ -162,6 +166,20 @@ Button btnExit = {PIN_BTN_EXIT, HIGH, HIGH, 0};
 Button btnLock = {PIN_BTN_LOCK, HIGH, HIGH, 0};
 const unsigned long DEBOUNCE_MS = 50;
 
+// ===== ESP32-CAM =====
+// Camera vào WiFi của khóa với IP cố định, cứ 0.5 giây gọi GET /cam/poll để nhận lệnh chụp ảnh sự kiện.
+// Trình duyệt lấy hình trực tiếp / ảnh sự kiện thẳng từ camera (khóa không phải chuyển ảnh).
+const char* CAM_URL = "http://192.168.4.50";
+const char* CAM_KEY = "nhom08-cam-key";       // giống CAM_KEY trong SmartLockCam.ino
+const unsigned long CAM_OFFLINE_MS = 5000;    // quá 5 giây camera không hỏi -> "mất kết nối"
+const unsigned long SNAP_FRESH_MS  = 3000;    // lệnh chụp cũ hơn 3 giây thì bỏ (ảnh không còn đúng lúc)
+const int SNAP_MAX = 6;                       // giữ 6 ảnh sự kiện gần nhất trên trang web
+struct Snap { unsigned long id; String tag; unsigned long at; };
+Snap snaps[SNAP_MAX];                         // mới nhất ở đầu
+int snapCount = 0;
+unsigned long snapSeq = 0;
+unsigned long camSeenAt = 0;                  // lần cuối camera hỏi khóa (0 = chưa bao giờ)
+
 // ===== Nhật ký sự kiện (8 dòng gần nhất) =====
 const int LOG_SIZE = 8;
 String logs[LOG_SIZE];
@@ -228,6 +246,24 @@ input:focus{border-color:var(--blue)}
 #log{list-style:none;padding:0;margin:4px 0 0;font-size:13px;color:var(--muted)}
 #log li{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #log li:last-child{border-bottom:none}
+.cam{margin-top:12px;padding:14px}
+.camhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.view{position:relative;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#0e1218;border:1px solid var(--line)}
+.view img{display:block;width:100%;height:100%;object-fit:cover}
+#camOff{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:12px;text-align:center;font-size:14px;color:var(--muted)}
+.view.off #camOff{display:flex}.view.off img{visibility:hidden}
+.tbtn{min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--muted);font-size:13px;cursor:pointer;flex:none}
+.tbtn.on{color:var(--amber);border-color:rgba(251,191,36,.4)}
+.camfoot{display:flex;justify-content:flex-end;margin-top:10px}
+#evl{display:none;margin-top:14px}
+.evs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.evs a{display:block;min-width:0;color:var(--muted);text-decoration:none;font-size:11px}
+.evs img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#0e1218;border:1px solid var(--line)}
+.evs span{display:block;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.evs .hot span{color:var(--red)}
+body.screen-only .cam{padding:14px}
+body.screen-only .view{width:min(100%,64vh);margin:0 auto}
+body.screen-only .camfoot,body.screen-only #evl{display:none!important}
 body.screen-only{padding:0;display:flex;align-items:center;justify-content:center;min-height:100vh}
 body.screen-only header{display:none}
 body.screen-only .wrap{width:100%;max-width:92vw}
@@ -250,6 +286,12 @@ body.screen-only .chip{font-size:3.6vw}
 <div id="smsg"></div>
 <div class="chips"><div class="chip" id="sMotion">--</div><div class="chip" id="sAlarm">--</div></div>
 <div class="chip" id="sAi">--</div>
+</div>
+<div class="card cam">
+<div class="camhead"><div class="label">📷 Camera trước cửa</div><div class="live off" id="camLive"><i></i><span id="camTxt">Đang chờ</span></div></div>
+<div class="view off" id="view"><img id="camImg" alt="Camera trước cửa"><div id="camOff">Chưa thấy ESP32-CAM (192.168.4.50)</div></div>
+<div class="camfoot"><button class="tbtn" id="flashBtn" onclick="flash()">💡 Đèn</button></div>
+<div id="evl"><div class="label">Ảnh sự kiện</div><div class="evs" id="evs"></div></div>
 </div>
 <div id="warn">⚠️ Khóa đang dùng PIN mặc định. Hãy đổi PIN ở mục "Đổi mã PIN" bên dưới.</div>
 <div class="ctrl">
@@ -315,6 +357,44 @@ async function changePin(){
   const j = await post('/changepin', {old:o.value, new:n.value});
   msg(j.msg, j.ok); o.value = ''; n.value = ''; refresh();
 }
+let cam = null, camLoop = false, flashOn = false, evKey = '';
+const EV = {'pir':'Có người','bao-dong':'Báo động','nguoi-la':'Người lạ','sai-pin':'Sai PIN','mo-pin':'Mở bằng PIN'};
+function camUrl(path, q){ return cam.src + path + '?key=' + encodeURIComponent(cam.key) + (q || ''); }
+function camNext(){
+  if(!cam || document.hidden){ setTimeout(camNext, 1000); return; }
+  $('camImg').src = camUrl('/capture', '&t=' + Date.now());
+}
+$('camImg').onload = () => { $('view').classList.remove('off'); setTimeout(camNext, 300); };
+$('camImg').onerror = () => { $('view').classList.add('off'); setTimeout(camNext, 3000); };
+async function flash(){
+  if(!cam) return;
+  flashOn = !flashOn;
+  $('flashBtn').classList.toggle('on', flashOn);
+  try{ await fetch(camUrl('/flash', '&on=' + (flashOn ? 1 : 0)), {mode:'no-cors'}); }catch(e){}
+}
+function evName(t){ return t.startsWith('mat-') ? t.slice(4) : (EV[t] || t); }
+function ago(s){ return s < 60 ? s + 's' : s < 3600 ? Math.floor(s/60) + ' phút' : Math.floor(s/3600) + ' giờ'; }
+function renderCam(c){
+  cam = c;
+  $('camLive').className = c.online ? 'live' : 'live off';
+  $('camTxt').textContent = c.online ? 'Trực tuyến' : 'Mất kết nối';
+  if(!camLoop){ camLoop = true; camNext(); }
+  const box = $('evs'), k = c.ev.map(e => e.i).join(',');
+  $('evl').style.display = c.ev.length ? 'block' : 'none';
+  if(k !== evKey){
+    evKey = k; box.textContent = '';
+    c.ev.forEach(e => {
+      const a = document.createElement('a'), im = document.createElement('img'), sp = document.createElement('span');
+      a.href = camUrl('/event', '&i=' + e.i); a.target = '_blank'; a.rel = 'noopener';
+      if(e.t === 'nguoi-la' || e.t === 'bao-dong' || e.t === 'sai-pin') a.className = 'hot';
+      im.alt = evName(e.t); im.dataset.n = 0;
+      im.onerror = () => { const n = +im.dataset.n + 1; im.dataset.n = n; if(n < 5) setTimeout(() => { im.src = a.href + '&r=' + n; }, 1500); };
+      im.src = a.href;
+      a.append(im, sp); box.appendChild(a);
+    });
+  }
+  [...box.children].forEach((a, n) => { a.lastChild.textContent = evName(c.ev[n].t) + ' · ' + ago(c.ev[n].ago); });
+}
 function big(text, cls){ $('big').textContent = text; $('big').className = cls; }
 async function refresh(){
   try{
@@ -338,6 +418,7 @@ async function refresh(){
       ai.textContent = t;
       ai.className = 'chip ' + (a.online ? 'ok' : 'bad');
     } else ai.style.display = 'none';
+    if(j.cam) renderCam(j.cam);
     const ul = $('log'); ul.textContent = '';
     j.log.forEach(l => { const li = document.createElement('li'); li.textContent = l; ul.appendChild(li); });
   }catch(e){
@@ -364,6 +445,19 @@ void addLog(const String& msg) {
   logs[0] = uptimeStr() + " " + msg;
   if (logCount < LOG_SIZE) logCount++;
   Serial.println(logs[0]);
+}
+
+// Yêu cầu ESP32-CAM chụp 1 ảnh sự kiện. tag: pir | bao-dong | nguoi-la | sai-pin | mo-pin | mat-<Tên>
+void requestSnap(const String& tag) {
+  for (int i = (snapCount < SNAP_MAX ? snapCount : SNAP_MAX - 1); i > 0; i--) snaps[i] = snaps[i - 1];
+  snaps[0].id = ++snapSeq;
+  snaps[0].tag = tag;
+  snaps[0].at = millis();
+  if (snapCount < SNAP_MAX) snapCount++;
+}
+
+bool camOnline() {
+  return camSeenAt != 0 && millis() - camSeenAt < CAM_OFFLINE_MS;
 }
 
 // Thông báo ngắn hiện trên màn hình web trong vài giây
@@ -530,7 +624,10 @@ void startFlash(FlashKind k) {
 }
 
 void startAlarm(const String& reason) {
-  if (!alarmOn) addLog("BÁO ĐỘNG: " + reason);
+  if (!alarmOn) {
+    addLog("BÁO ĐỘNG: " + reason);
+    requestSnap("bao-dong");
+  }
   alarmOn = true;
   alarmStart = millis();
   setRelay(PIN_RELAY_ALARM, true);
@@ -567,6 +664,7 @@ void unlockDoor(const String& source) {
 String registerFail(const String& where) {
   failCount++;
   addLog("Sai PIN lần " + String(failCount) + " (" + where + ")");
+  requestSnap("sai-pin");
   startFlash(FLASH_FAIL);
   if (failCount >= MAX_FAILS) {
     failCount = 0;
@@ -643,6 +741,7 @@ void readSensors() {
     motionCount++;
     motion = true;
     addLog("PIR: phát hiện lần " + String(motionCount));
+    if (motionCount == 1 && isLocked) requestSnap("pir");   // chụp người vừa đến trước cửa
 
     if (motionCount >= PIR_REQUIRED_DETECTIONS && isLocked && !alarmOn &&
         lockoutRemainingSec() == 0) {
@@ -718,7 +817,16 @@ void handleStatus() {
          ",\"ago\":" + String(faceLastAt ? (millis() - faceLastAt) / 1000 : 0) +
          ",\"need2fa\":" + String(FACE_2FA && faceOkName.length() && millis() < faceOkUntil
                                       ? (faceOkUntil - millis()) / 1000 + 1 : 0) + "}" +
-         ",\"log\":[";
+         ",\"cam\":{\"online\":" + jsonBool(camOnline()) +
+         ",\"src\":" + jsonStr(CAM_URL) +
+         ",\"key\":" + jsonStr(CAM_KEY) +
+         ",\"ev\":[";
+  for (int i = 0; i < snapCount; i++) {
+    if (i) json += ",";
+    json += "{\"i\":" + String(snaps[i].id) + ",\"t\":" + jsonStr(snaps[i].tag) +
+            ",\"ago\":" + String((millis() - snaps[i].at) / 1000) + "}";
+  }
+  json += "]},\"log\":[";
   for (int i = 0; i < logCount; i++) {
     if (i) json += ",";
     json += jsonStr(logs[i]);
@@ -750,6 +858,7 @@ bool tryUnlock(String pin, const String& source, String& msg) {
       return false;
     }
     unlockDoor(faceOkName.length() && millis() < faceOkUntil ? "PIN + khuôn mặt " + faceOkName : source);
+    requestSnap("mo-pin");
     faceOkName = "";
     startFlash(FLASH_OK);
     msg = "Mở khóa thành công!";
@@ -826,6 +935,7 @@ String applyFaceEvent(const String& event, const String& name, const String& sco
   if (event == "match") {
     faceLast = name;
     unknownCount = 0;
+    requestSnap("mat-" + name);
     if (FACE_2FA) {
       faceOkName = name;
       faceOkUntil = millis() + FACE_2FA_WINDOW_MS;
@@ -851,6 +961,7 @@ String applyFaceEvent(const String& event, const String& name, const String& sco
   }
   unknownCount++;
   addLog("Camera AI: người lạ lần " + String(unknownCount));
+  requestSnap("nguoi-la");
   showMsg("Người lạ trước cửa!");
   if (unknownCount >= FACE_UNKNOWN_ALARM && isLocked && !alarmOn) {
     startAlarm("Camera AI thấy người lạ " + String(FACE_UNKNOWN_ALARM) + " lần");
@@ -912,6 +1023,24 @@ void handleFace() {
   }
 
   sendJson(true, applyFaceEvent(event, name, score));
+}
+
+// GET /cam/poll?key=... : ESP32-CAM hỏi mỗi 0.5 giây. Trả về text cho camera dễ đọc:
+//   seq <số sự kiện mới nhất>
+//   <id> <tag>        (mỗi dòng 1 lệnh chụp còn mới, cũ nhất trước)
+void handleCamPoll() {
+  if (server.arg("key") != CAM_KEY) {
+    server.send(403, "text/plain", "Sai key");
+    return;
+  }
+  if (!camOnline()) addLog("Camera ESP32-CAM đã kết nối");
+  camSeenAt = millis();
+  String out = "seq " + String(snapSeq) + "\n";
+  for (int i = snapCount - 1; i >= 0; i--) {
+    if (millis() - snaps[i].at < SNAP_FRESH_MS) out += String(snaps[i].id) + " " + snaps[i].tag + "\n";
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "text/plain", out);
 }
 
 // Khóa từ web KHÔNG tắt được báo động: chỉ PIN đúng hoặc nút trong nhà mới tắt được
@@ -1052,6 +1181,7 @@ void setup() {
   server.on("/unlock", HTTP_POST, handleUnlock);
   server.on("/lock", HTTP_POST, handleLock);
   server.on("/changepin", HTTP_POST, handleChangePin);
+  server.on("/cam/poll", HTTP_GET, handleCamPoll);
   if (USE_FACE_AI) {
     server.on("/face/nonce", HTTP_GET, handleFaceNonce);
     server.on("/face/ping", HTTP_GET, handleFacePing);

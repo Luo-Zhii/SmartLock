@@ -5,6 +5,7 @@
 #include <cassert>
 #include <iostream>
 unsigned long g_ms = 0; int g_level[64]; int g_mode[64]; int g_tone = 0; SerialMock Serial; WiFiMock WiFi;
+std::string g_poll_body = "seq 0\n"; int g_poll_code = 200;
 camera_config_t g_cam_cfg; int g_cam_init_err = 0; int g_fb_out = 0;
 void startCameraServer(); void setupLedFlash();
 #include CAM_SKETCH

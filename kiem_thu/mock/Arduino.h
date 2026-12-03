@@ -3,6 +3,7 @@
 #include <string>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdarg>
 #include <cctype>
@@ -43,6 +44,9 @@ class String {
   int indexOf(char c) const { auto p = s.find(c); return p == std::string::npos ? -1 : (int)p; }
   String substring(size_t a) const { return a >= s.size() ? String() : String(s.substr(a)); }
   String substring(size_t a, size_t b) const { if (a >= s.size()) return String(); return String(s.substr(a, b - a)); }
+  int indexOf(char c, size_t from) const { auto p = s.find(c, from); return p == std::string::npos ? -1 : (int)p; }
+  bool startsWith(const char* p) const { return s.rfind(p, 0) == 0; }
+  long toInt() const { return atol(s.c_str()); }
   String& operator+=(const String& o) { s += o.s; return *this; }
   String& operator+=(const char* o) { s += o; return *this; }
   String& operator+=(char c) { s += c; return *this; }
