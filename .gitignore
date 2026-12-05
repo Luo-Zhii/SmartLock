@@ -9,3 +9,7 @@ __pycache__/
 # File khóa tạm của LibreOffice/Office
 .~lock.*#
 ~$*
+
+# Môi trường Python và cơ sở dữ liệu khuôn mặt (dữ liệu cá nhân)
+ai_server/.venv/
+ai_server/faces_db.json

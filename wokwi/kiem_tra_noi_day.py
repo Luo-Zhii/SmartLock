@@ -38,13 +38,13 @@ src = open(SKETCH, encoding="utf-8").read()
 pins = {m.group(1): int(m.group(2)) for m in re.finditer(r"const int (PIN_[A-Z_]+)\s*=\s*(\d+);", src)}
 gnd_block = re.search(r"GND_PINS\[\]\s*=\s*\{(.*?)\};", src, re.S).group(1)
 gnd_pins = [int(x) for x in re.findall(r"^\s*(\d+),", gnd_block, re.M)]
-need = ["PIN_RELAY_LOCK", "PIN_RELAY_ALARM", "PIN_LED_RED", "PIN_LED_GREEN", "PIN_LED_YELLOW",
+need = ["PIN_RELAY_LOCK", "PIN_RELAY_ALARM", "PIN_LED_RED", "PIN_LED_GREEN",
         "PIN_BUZZER", "PIN_BTN_EXIT", "PIN_BTN_LOCK", "PIN_PIR"]
 for n in need:
     if n not in pins:
         sys.exit(f"Không tìm thấy {n} trong {SKETCH}")
-# GND phụ theo thứ tự trong code: LED đỏ, LED xanh, LED vàng, nút EXIT, nút LOCK, PIR
-G_RED, G_GREEN, G_YELLOW, G_EXIT, G_LOCK, G_PIR = gnd_pins
+# GND phụ theo thứ tự trong code: LED đỏ, LED xanh, nút EXIT, nút LOCK, PIR
+G_RED, G_GREEN, G_EXIT, G_LOCK, G_PIR = gnd_pins
 
 # ------------------------------------------------------------------ đọc diagram
 d = json.load(open(DIAGRAM, encoding="utf-8"))
@@ -124,9 +124,11 @@ for n in {find(k) for k in parent}:
 # ------------------------------------------------------------------ LED + điện trở
 resistors = [p for p in d["parts"] if p["type"] == "wokwi-resistor"]
 leds = {p["attrs"].get("color"): p for p in d["parts"] if p["type"] == "wokwi-led"}
+if "yellow" in leds:
+    err("Sơ đồ còn LED vàng: đã bỏ LED vàng, báo động chỉ dùng LED đỏ + còi + relay 2")
 for color, sig, gpin, label in (("red", pins["PIN_LED_RED"], G_RED, "LED đỏ"),
                                 ("green", pins["PIN_LED_GREEN"], G_GREEN, "LED xanh"),
-                                ("yellow", pins["PIN_LED_YELLOW"], G_YELLOW, "LED vàng")):
+                                ):
     led = leds.get(color)
     if not led:
         err(f"{label}: không có trong sơ đồ")
@@ -195,6 +197,24 @@ for gp, gg, label in ((pins["PIN_BTN_EXIT"], G_EXIT, "Nút EXIT"), (pins["PIN_BT
             found = True
     if not found:
         err(f"{label}: không có nút nào nối D{gp} với D{gg} khi bấm")
+
+# ------------------------------------------------------------------ nút giả lập AI Cam (chỉ có ở Wokwi)
+for nm, label in (("PIN_SIM_AI_MATCH", "AI Cam: mặt quen"), ("PIN_SIM_AI_UNKNOWN", "AI Cam: mặt lạ"),
+                  ("PIN_SIM_AI_NOFACE", "AI Cam: không thấy mặt")):
+    m = re.search(nm + r"\s*=\s*(\d+);", src)
+    if not m:
+        err(f"{label}: sketch thiếu {nm}")
+        continue
+    gp, hit = m.group(1), False
+    for p in d["parts"]:
+        if p["type"] != "wokwi-pushbutton":
+            continue
+        s1, s2 = net(f'{p["id"]}:1.l'), net(f'{p["id"]}:2.l')
+        if esp_pins_in(s1) == {gp} and s2 == GND or esp_pins_in(s2) == {gp} and s1 == GND:
+            hit = True
+            ok(f"{label} ({p['id']}): bấm thì nối D{gp} xuống GND")
+    if not hit:
+        err(f"{label}: không có nút nối D{gp} với GND")
 
 # ------------------------------------------------------------------ PIR, còi
 pir = next((p for p in d["parts"] if p["type"] == "wokwi-pir-motion-sensor"), None)

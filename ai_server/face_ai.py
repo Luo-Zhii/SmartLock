@@ -5,6 +5,8 @@ Máy chủ AI nhận diện khuôn mặt cho SmartLock (Nhóm 08).
 Luồng: ESP32-CAM (/capture) --ảnh JPEG--> máy này --YuNet + SFace--> khóa ESP32 (/face, ký HMAC)
 
 Lệnh:
+  python face_ai.py serve                  CHẠY CHÍNH: trang nạp mặt (cổng 8080) + chờ khóa yêu cầu quét
+                                           (PIR có người -> khóa gọi -> chụp 2-3 ảnh -> nhận diện -> báo về khóa)
   python face_ai.py enroll                 Học khuôn mặt từ ảnh trong faces/<Tên>/*.jpg
   python face_ai.py enroll-cam --name Duy  Chụp 15 ảnh từ ESP32-CAM để học khuôn mặt "Duy"
   python face_ai.py check anh.jpg          Nhận diện 1 ảnh, lưu ảnh có khung vào anh_ketqua.jpg
@@ -49,7 +51,53 @@ DEFAULT_CONFIG = {
     "cooldown_s": 8,          # sau khi báo, chờ 8 giây mới báo lại cùng kết quả
     "interval_s": 0.3,        # khoảng cách giữa 2 lần lấy ảnh
     "ping_s": 5,              # báo "còn sống" cho khóa mỗi 5 giây
+    "web_port": 8080,         # cổng trang nạp mặt (serve)
+    "poll_s": 0.5,            # serve: hỏi khóa "có yêu cầu quét không" mỗi 0,5 giây (chưa xử lý ảnh)
+    "scan_max_frames": 6,     # serve: tối đa 6 ảnh cho một lần quét (khoảng 2 giây)
+    "scan_gap_s": 0.25,       # serve: khoảng cách giữa 2 ảnh trong một lần quét
+    "scan_votes": 2,          # serve: cùng một người trong 2 ảnh mới mở cửa
+    "admin_user": "admin",    # tài khoản quản trị: BẮT BUỘC đăng nhập mới được thêm/xóa khuôn mặt
+    "admin_pass": "SmartLock@08",  # mật khẩu mặc định, ĐỔI bằng: python face_ai.py set-admin (sẽ lưu băm PBKDF2)
+    "admin_session_s": 300,   # phiên đăng nhập hết hạn sau 5 phút -> thêm mặt lại phải nhập mật khẩu
+    "login_max_fails": 5,     # sai mật khẩu 5 lần -> khóa đăng nhập tạm thời
+    "login_lock_s": 60,       # thời gian khóa đăng nhập (giây)
+    "max_upload_px": 1280,    # serve: ảnh tải lên lớn hơn thì thu nhỏ trước khi nhận diện
 }
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or os.urandom(16).hex()
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 100000).hex()
+    return f"{salt}${h}"
+
+
+def check_pw(cfg, user, pw):
+    """So khớp tài khoản admin (thời gian không đổi). Ưu tiên admin_pass_hash nếu đã đặt bằng set-admin."""
+    ok_user = hmac.compare_digest(user.encode(), str(cfg["admin_user"]).encode())
+    if cfg.get("admin_pass_hash"):
+        salt, h = cfg["admin_pass_hash"].split("$")
+        ok_pw = hmac.compare_digest(hash_pw(pw, salt).split("$")[1], h)
+    else:
+        ok_pw = hmac.compare_digest(pw.encode(), str(cfg["admin_pass"]).encode())
+    return ok_user and ok_pw
+
+
+def cmd_set_admin(args, cfg):
+    import getpass
+    user = input(f"Tên admin [{cfg['admin_user']}]: ").strip() or cfg["admin_user"]
+    pw = getpass.getpass("Mật khẩu mới (>= 6 ký tự): ")
+    if len(pw) < 6 or pw != getpass.getpass("Nhập lại: "):
+        sys.exit("Mật khẩu quá ngắn hoặc không khớp")
+    raw = {}
+    if os.path.exists(CONFIG_PATH):
+        with open(CONFIG_PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    raw["admin_user"] = user
+    raw["admin_pass_hash"] = hash_pw(pw)
+    raw.pop("admin_pass", None)
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(raw, f, indent=2, ensure_ascii=False)
+    print("Đã lưu tài khoản admin mới (mật khẩu được băm, không lưu chữ thường).")
 
 
 def log(msg):
@@ -273,21 +321,245 @@ def cmd_run(args, cfg):
         time.sleep(cfg["interval_s"])
 
 
+# ----------------------------------------------------------------- serve: quét theo yêu cầu + trang nạp mặt
+def scan_once(ai, cfg):
+    """Một lần quét: chụp tối đa scan_max_frames ảnh, trả về (event, name, score).
+    event = match | unknown | noface. Chỉ mở cửa (match) khi cùng một người trong scan_votes ảnh."""
+    votes, best_score, seen_face, unknown = {}, {}, 0, 0
+    for i in range(cfg["scan_max_frames"]):
+        try:
+            img = grab(cfg)
+        except Exception as e:
+            log(f"Không lấy được ảnh camera: {e}")
+            time.sleep(cfg["scan_gap_s"])
+            continue
+        faces = ai.detect(img)
+        if faces:
+            seen_face += 1
+            label, score = ai.identify(ai.embed(img, faces[0]))
+            log(f"  ảnh {i + 1}: {label} {score:.2f}")
+            if label == "unknown":
+                unknown += 1
+            else:
+                votes[label] = votes.get(label, 0) + 1
+                best_score[label] = max(best_score.get(label, 0), score)
+                if votes[label] >= cfg["scan_votes"]:
+                    return "match", label, best_score[label]
+            if unknown >= cfg["scan_votes"] + 1:      # đã rõ là người lạ, khỏi chụp thêm
+                break
+        time.sleep(cfg["scan_gap_s"])
+    if seen_face == 0:
+        return "noface", "none", 0.0
+    return "unknown", "unknown", max([0.0] + list(best_score.values()))
+
+
+def valid_name(n):
+    return bool(NAME_RE.match(n)) and n.strip() == n
+
+
+def shrink(img, max_px):
+    h, w = img.shape[:2]
+    m = max(h, w)
+    if m <= max_px:
+        return img
+    k = max_px / m
+    return cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+
+
+def add_faces(ai, name, imgs, cfg):
+    """Học khuôn mặt từ danh sách ảnh (mỗi ảnh lấy mặt to nhất). Trả về (số ảnh học được, số ảnh bỏ)."""
+    d = os.path.join(HERE, "faces", name)
+    os.makedirs(d, exist_ok=True)
+    feats, skipped = [], 0
+    for img in imgs:
+        img = shrink(img, cfg["max_upload_px"])
+        faces = ai.detect(img)
+        if not faces:
+            skipped += 1
+            continue
+        feats.append(ai.embed(img, faces[0]))
+        cv2.imwrite(os.path.join(d, f"web_{int(time.time() * 1000)}_{len(feats)}.jpg"), img)
+    if feats:
+        ai.db.setdefault(name, []).extend(feats)
+        save_db(ai.db)
+    return len(feats), skipped
+
+
+def cmd_serve(args, cfg):
+    import threading
+    from flask import Flask, jsonify, request, send_file, redirect, session
+    ai = FaceAI(cfg)
+    ai_lock = threading.Lock()          # mô hình OpenCV không an toàn khi gọi từ nhiều luồng
+    app = Flask(__name__)
+    app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+    app.secret_key = os.urandom(32)       # đổi mỗi lần chạy lại: mọi phiên cũ mất hiệu lực
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
+    state = {"scan_done": 0, "last": "", "busy": False}
+    login_fail = {"n": 0, "until": 0.0}
+
+    def is_admin():
+        return session.get("admin") and time.time() - session.get("t", 0) < cfg["admin_session_s"]
+
+    @app.before_request
+    def guard():
+        """Chỉ admin đã đăng nhập mới vào được trang nạp mặt và các API thêm/xóa/liệt kê người."""
+        pth = request.path
+        if pth.startswith("/api/people") or pth.startswith("/api/enroll"):
+            if not is_admin():
+                return jsonify(ok=False, auth=False, msg="Cần đăng nhập admin"), 401
+
+    @app.get("/")
+    def home():
+        return redirect("/enroll")
+
+    @app.get("/login")
+    def login_page():
+        return send_file(os.path.join(HERE, "templates", "login.html"))
+
+    @app.post("/api/login")
+    def api_login():
+        now = time.time()
+        if now < login_fail["until"]:
+            return jsonify(ok=False, msg=f"Sai quá nhiều lần, thử lại sau {int(login_fail['until'] - now)} giây"), 429
+        d = request.get_json(silent=True) or {}
+        if check_pw(cfg, str(d.get("user", "")), str(d.get("pass", ""))):
+            login_fail["n"] = 0
+            session["admin"], session["t"] = True, now
+            log("Admin đăng nhập")
+            return jsonify(ok=True)
+        login_fail["n"] += 1
+        log(f"Đăng nhập admin SAI ({login_fail['n']}/{cfg['login_max_fails']})")
+        if login_fail["n"] >= cfg["login_max_fails"]:
+            login_fail["n"], login_fail["until"] = 0, now + cfg["login_lock_s"]
+        return jsonify(ok=False, msg="Sai tài khoản hoặc mật khẩu"), 401
+
+    @app.post("/api/logout")
+    def api_logout():
+        session.clear()
+        return jsonify(ok=True)
+
+    @app.get("/enroll")
+    def page():
+        if not is_admin():
+            return redirect("/login")
+        return send_file(os.path.join(HERE, "templates", "enroll.html"))
+
+    @app.get("/api/people")
+    def people():
+        return jsonify(people=[{"name": n, "photos": len(f)} for n, f in sorted(ai.db.items())])
+
+    @app.post("/api/enroll/upload")
+    def enroll_upload():
+        name = request.form.get("name", "").strip()
+        if not valid_name(name):
+            return jsonify(ok=False, msg="Tên chỉ dùng chữ không dấu, số, khoảng trắng, _ - . (tối đa 24 ký tự)")
+        imgs = []
+        for f in request.files.getlist("photos"):
+            img = cv2.imdecode(np.frombuffer(f.read(), np.uint8), cv2.IMREAD_COLOR)
+            if img is not None:
+                imgs.append(img)
+        if not imgs:
+            return jsonify(ok=False, msg="Không đọc được ảnh nào")
+        with ai_lock:
+            got, skipped = add_faces(ai, name, imgs, cfg)
+        if not got:
+            return jsonify(ok=False, msg=f"Không thấy mặt nào rõ (mặt phải rộng ≥ {cfg['min_face_px']} px, nhìn thẳng, đủ sáng)")
+        log(f"Nạp mặt '{name}': học {got} ảnh, bỏ {skipped}")
+        return jsonify(ok=True, msg=f"Đã học {got} ảnh cho {name}" + (f" (bỏ {skipped} ảnh không thấy mặt)" if skipped else ""))
+
+    @app.post("/api/enroll/cam")
+    def enroll_cam():
+        name = (request.get_json(silent=True) or {}).get("name", "").strip()
+        if not valid_name(name):
+            return jsonify(ok=False, msg="Tên chỉ dùng chữ không dấu, số, khoảng trắng, _ - . (tối đa 24 ký tự)")
+        imgs, tries = [], 0
+        while len(imgs) < 10 and tries < 25:
+            tries += 1
+            try:
+                img = grab(cfg)
+            except Exception as e:
+                time.sleep(0.5)
+                continue
+            with ai_lock:
+                ok = bool(ai.detect(img))
+            if ok:
+                imgs.append(img)
+            time.sleep(0.5)
+        if not imgs:
+            return jsonify(ok=False, msg="Camera không thấy mặt (hoặc không lấy được ảnh). Kiểm tra camera và đứng gần hơn.")
+        with ai_lock:
+            got, _ = add_faces(ai, name, imgs, cfg)
+        log(f"Nạp mặt '{name}' từ camera: {got} ảnh")
+        return jsonify(ok=True, msg=f"Đã học {got} ảnh từ camera cho {name}")
+
+    @app.delete("/api/people/<name>")
+    def delete_person(name):
+        if not valid_name(name) or name not in ai.db:
+            return jsonify(ok=False, msg="Không có người này")
+        with ai_lock:
+            ai.db.pop(name, None)
+            save_db(ai.db)
+        d = os.path.join(HERE, "faces", name)
+        if os.path.isdir(d):
+            for fn in glob.glob(os.path.join(d, "*")):
+                os.remove(fn)
+            os.rmdir(d)
+        log(f"Đã xóa '{name}'")
+        return jsonify(ok=True, msg=f"Đã xóa {name}")
+
+    def poll_lock():
+        """Hỏi khóa mỗi poll_s giây. Chỉ khi khóa báo scan>0 mới chụp ảnh và nhận diện."""
+        warned = 0
+        while True:
+            time.sleep(cfg["poll_s"])
+            try:
+                j = requests.get(cfg["lock_url"] + "/face/ping", timeout=2).json()
+            except Exception as e:
+                if time.time() - warned > 15:
+                    warned = time.time()
+                    log(f"Không liên lạc được khóa: {e}")
+                continue
+            scan = int(j.get("scan", 0) or 0)
+            if scan <= 0 or scan == state["scan_done"]:
+                continue
+            state["scan_done"] = scan
+            log(f"Khóa yêu cầu quét #{scan}")
+            try:
+                with ai_lock:
+                    event, name, score = scan_once(ai, cfg)
+                log(f"Kết quả: {event} {name} {score:.2f}")
+                report(cfg, event, name, score)
+            except Exception as e:
+                log(f"Quét lỗi: {e}")
+
+    if not ai.db:
+        log("Chưa có ai trong cơ sở dữ liệu: mở trang nạp mặt để thêm.")
+    threading.Thread(target=poll_lock, daemon=True).start()
+    port = args.port or cfg["web_port"]
+    log(f"Trang nạp mặt: http://<IP máy này>:{port}/enroll  (camera {cfg['cam_url']} · khóa {cfg['lock_url']})")
+    app.run(host=args.host, port=port, threaded=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Máy chủ AI nhận diện khuôn mặt cho SmartLock")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("set-admin", help="đặt tài khoản / mật khẩu admin (bắt buộc để thêm mặt)")
     sub.add_parser("enroll", help="học khuôn mặt từ faces/<Tên>/*.jpg")
     p = sub.add_parser("enroll-cam", help="chụp ảnh từ ESP32-CAM để học")
     p.add_argument("--name", required=True)
     p.add_argument("--count", type=int, default=15)
     p = sub.add_parser("check", help="nhận diện 1 ảnh")
     p.add_argument("image")
-    p = sub.add_parser("run", help="chạy liên tục")
+    p = sub.add_parser("serve", help="trang nạp mặt + quét theo yêu cầu của khóa (khuyên dùng)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=0)
+    p = sub.add_parser("run", help="chạy liên tục (kiểu cũ, luôn lấy ảnh)")
     p.add_argument("--show", action="store_true", help="mở cửa sổ xem camera có khung nhận diện")
     p.add_argument("--save-dir", help="lưu ảnh mới nhất có khung vào thư mục này")
     args = ap.parse_args()
     cfg = load_config()
-    {"enroll": cmd_enroll, "enroll-cam": cmd_enroll_cam, "check": cmd_check, "run": cmd_run}[args.cmd](args, cfg)
+    {"enroll": cmd_enroll, "enroll-cam": cmd_enroll_cam, "check": cmd_check, "run": cmd_run, "serve": cmd_serve, "set-admin": cmd_set_admin}[args.cmd](args, cfg)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nạp khuôn mặt · SmartLock</title>
+<style>
+:root{--bg:#0b0d11;--card:#151a21;--line:#242c37;--txt:#e7ecf2;--muted:#8a95a6;--blue:#4c8dff;--green:#34d399;--red:#f87171}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+.wrap{max-width:520px;margin:0 auto}
+h1{font-size:20px;margin:4px 0 2px}
+p.sub{margin:0 0 16px;color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em}
+input[type=text]{width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0e1218;color:var(--txt);font-size:16px}
+.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+button,.file{min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#1a2029;color:var(--txt);font-size:15px;cursor:pointer;flex:1;display:inline-flex;align-items:center;justify-content:center}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+button.danger{color:var(--red);flex:none;min-height:36px;padding:0 12px}
+button:disabled{opacity:.5}
+.file input{display:none}
+#msg{margin-top:12px;min-height:22px;font-size:14px}
+.ok{color:var(--green)}.err{color:var(--red)}
+.people{list-style:none;margin:0;padding:0}
+.people li{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.people li:last-child{border-bottom:0}
+.people small{color:var(--muted)}
+.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.thumbs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.hint{color:var(--muted);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Nạp khuôn mặt</h1>
+<p class="sub">Thêm người được mở cửa bằng khuôn mặt · SmartLock Nhóm 08 · <a href="#" id="logout" style="color:var(--blue)">Đăng xuất</a></p>
+
+<div class="card">
+  <label for="name">Tên hiển thị (chữ không dấu, số, khoảng trắng, _ - .)</label>
+  <input id="name" type="text" maxlength="24" placeholder="Ví dụ: Duy" autocomplete="off">
+  <div class="row">
+    <label class="file">📁 Chọn ảnh (nhiều ảnh được)
+      <input id="files" type="file" accept="image/*" multiple capture="user">
+    </label>
+    <button id="camBtn">📷 Chụp từ camera cửa</button>
+  </div>
+  <div class="thumbs" id="thumbs"></div>
+  <div class="row"><button class="primary" id="saveBtn">Lưu khuôn mặt</button></div>
+  <div id="msg"></div>
+  <p class="hint">Ảnh rõ mặt, nhìn thẳng, đủ sáng. Nên thêm 3–5 ảnh ở các góc hơi khác nhau. Mặt phải rộng ít nhất 60 px.</p>
+</div>
+
+<div class="card">
+  <label>Người đã nạp</label>
+  <ul class="people" id="people"><li><small>Đang tải...</small></li></ul>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let picked = [];
+function msg(t, ok){ $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; }
+$('files').onchange = e => {
+  picked = [...e.target.files];
+  const th = $('thumbs'); th.textContent = '';
+  picked.slice(0, 8).forEach(f => { const im = document.createElement('img'); im.src = URL.createObjectURL(f); th.appendChild(im); });
+  msg(picked.length ? 'Đã chọn ' + picked.length + ' ảnh' : '', true);
+};
+async function api(url, opt){
+  const r = await fetch(url, opt);
+  if(r.status === 401 && !url.startsWith('/api/login')){ location = '/login'; return {ok:false, msg:'Hết phiên'}; }
+  let j; try { j = await r.json(); } catch(e){ j = {ok:false, msg:'Lỗi ' + r.status}; }
+  return j;
+}
+$('saveBtn').onclick = async () => {
+  const name = $('name').value.trim();
+  if(!name){ msg('Hãy nhập tên', false); return; }
+  if(!picked.length){ msg('Hãy chọn ít nhất 1 ảnh, hoặc bấm Chụp từ camera cửa', false); return; }
+  $('saveBtn').disabled = true; msg('Đang học khuôn mặt...', true);
+  const fd = new FormData(); fd.append('name', name);
+  picked.forEach(f => fd.append('photos', f));
+  const j = await api('/api/enroll/upload', {method:'POST', body:fd});
+  msg(j.msg, j.ok); $('saveBtn').disabled = false;
+  if(j.ok){ picked = []; $('thumbs').textContent = ''; $('files').value = ''; load(); }
+};
+$('camBtn').onclick = async () => {
+  const name = $('name').value.trim();
+  if(!name){ msg('Hãy nhập tên', false); return; }
+  $('camBtn').disabled = true; msg('Nhìn thẳng vào camera, xoay nhẹ đầu... (khoảng 10 giây)', true);
+  const j = await api('/api/enroll/cam', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+  msg(j.msg, j.ok); $('camBtn').disabled = false; if(j.ok) load();
+};
+async function del(name){
+  if(!confirm('Xóa ' + name + '?')) return;
+  const j = await api('/api/people/' + encodeURIComponent(name), {method:'DELETE'});
+  msg(j.msg, j.ok); load();
+}
+async function load(){
+  const j = await api('/api/people');
+  const ul = $('people'); ul.textContent = '';
+  if(!j.people || !j.people.length){ ul.innerHTML = '<li><small>Chưa có ai. Hãy thêm khuôn mặt ở trên.</small></li>'; return; }
+  j.people.forEach(p => {
+    const li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('button');
+    d.innerHTML = ''; const s = document.createElement('strong'); s.textContent = p.name;
+    const sm = document.createElement('small'); sm.textContent = '  ' + p.photos + ' ảnh';
+    d.append(s, sm);
+    b.className = 'danger'; b.textContent = 'Xóa'; b.onclick = () => del(p.name);
+    li.append(d, b); ul.appendChild(li);
+  });
+}
+$('logout').onclick = async e => { e.preventDefault(); await fetch('/api/logout',{method:'POST'}); location = '/login'; };
+load();
+</script>
+</body>
+</html>

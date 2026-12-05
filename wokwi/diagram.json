@@ -66,24 +66,6 @@
       }
     },
     {
-      "type": "wokwi-led",
-      "id": "led3",
-      "top": -99.6,
-      "left": 128.6,
-      "attrs": {
-        "color": "yellow"
-      }
-    },
-    {
-      "type": "wokwi-resistor",
-      "id": "r3",
-      "top": -53.65,
-      "left": 153.6,
-      "attrs": {
-        "value": "220"
-      }
-    },
-    {
       "type": "wokwi-relay-module",
       "id": "relay1",
       "top": -191.8,
@@ -123,6 +105,36 @@
       "left": 69,
       "attrs": {
         "volume": "0.1"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn3",
+      "top": -300,
+      "left": 300,
+      "attrs": {
+        "color": "green",
+        "label": "AI: mat quen"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn4",
+      "top": -300,
+      "left": 370,
+      "attrs": {
+        "color": "red",
+        "label": "AI: mat la"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btn5",
+      "top": -300,
+      "left": 440,
+      "attrs": {
+        "color": "blue",
+        "label": "AI: khong co mat"
       }
     }
   ],
@@ -422,38 +434,6 @@
       ]
     ],
     [
-      "r3:1",
-      "bb1:41t.c",
-      "",
-      [
-        "$bb"
-      ]
-    ],
-    [
-      "r3:2",
-      "bb1:47t.c",
-      "",
-      [
-        "$bb"
-      ]
-    ],
-    [
-      "led3:A",
-      "bb1:41t.b",
-      "",
-      [
-        "$bb"
-      ]
-    ],
-    [
-      "led3:C",
-      "bb1:40t.b",
-      "",
-      [
-        "$bb"
-      ]
-    ],
-    [
       "bz1:1",
       "bb1:35t.a",
       "",
@@ -503,18 +483,50 @@
     ],
     [
       "esp:17",
-      "bb1:47t.e",
+      "btn3:1.l",
       "green",
       [
         "v0"
       ]
     ],
     [
-      "bb1:40t.e",
+      "btn3:2.l",
+      "esp:GND.1",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
       "esp:16",
+      "btn4:1.l",
       "green",
       [
-        "h0"
+        "v0"
+      ]
+    ],
+    [
+      "btn4:2.l",
+      "esp:GND.1",
+      "black",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "esp:21",
+      "btn5:1.l",
+      "green",
+      [
+        "v0"
+      ]
+    ],
+    [
+      "btn5:2.l",
+      "esp:GND.1",
+      "black",
+      [
+        "v0"
       ]
     ]
   ],

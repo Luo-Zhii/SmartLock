@@ -48,7 +48,7 @@ int main() {
       std::string rest; std::getline(is, rest); if (!rest.empty() && rest[0] == ' ') rest.erase(0, 1);
       Serial.in += rest + "\n"; loop();
     } else if (cmd == "out") {               // mức các chân ra
-      std::cout << "OUT red=" << g_level[PIN_LED_RED] << " green=" << g_level[PIN_LED_GREEN] << " yellow=" << g_level[PIN_LED_YELLOW]
+      std::cout << "OUT red=" << g_level[PIN_LED_RED] << " green=" << g_level[PIN_LED_GREEN]
                 << " relay_lock=" << g_level[PIN_RELAY_LOCK] << " relay_alarm=" << g_level[PIN_RELAY_ALARM] << " tone=" << g_tone
                 << " ms=" << g_ms << "\n";
     } else if (cmd == "gnd") {               // chân GND phụ phải là OUTPUT LOW

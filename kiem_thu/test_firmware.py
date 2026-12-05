@@ -114,7 +114,7 @@ def tc01_boot():
     check('TC01 khởi động: LED đỏ sáng, relay nghỉ', o['red'] == 1 and o['green'] == 0 and o['relay_lock'] == 1 and o['relay_alarm'] == 1, o)
     check('TC01 web LOCKED + cảnh báo PIN mặc định', st['locked'] and st['weakPin'] and st['fails'] == 0, st)
     gnd = L.cmd('gnd')
-    check('GND phụ: 6 chân OUTPUT mức LOW', all('mode=1 level=0' in g for g in gnd) and len(gnd) == 6, gnd)
+    check('GND phụ: 5 chân OUTPUT mức LOW', all('mode=1 level=0' in g for g in gnd) and len(gnd) == 5, gnd)
     s = L.ser()
     check('TC01 Serial in 2 địa chỉ', 'http://192.168.4.1' in s and '/screen' in s, s)
     code, _ = L.req('GET', '/khong-co')
@@ -295,33 +295,61 @@ def tc12_24_buttons():
     L.close()
 
 
+def ping_scan(L):
+    code, body = L.req('GET', '/face/ping')
+    return json.loads(body).get('scan', 0)
+
+
 def tc13_14_pir():
+    """PIR chỉ đánh thức camera (yêu cầu quét mặt). KHÔNG bao giờ tự báo động. Không còn LED vàng."""
     L = Lock(EXE, PREF)
+    ping_scan(L)                                   # máy AI trực tuyến
     for _ in range(3):
         L.cmd('gpio 35 1'); L.tick(1000); L.cmd('gpio 35 0'); L.tick(1000)
-    check('PIR: 30 giây đầu bị bỏ qua', not L.status()['alarm'] and not L.status()['motion'])
-    L.tick(30000)
+    check('PIR: 30 giây đầu bị bỏ qua, không yêu cầu quét', ping_scan(L) == 0 and not L.status()['alarm'])
+    L.tick(30000); ping_scan(L)
     L.cmd('gpio 35 1'); L.tick(500)
     st = L.status(); o = L.out()
-    check('TC13 vẫy 1 lần: có người, LED vàng sáng, chưa báo động', st['motion'] and o['yellow'] == 1 and not st['alarm'], (st, o))
-    L.cmd('gpio 35 0'); L.tick(3000); L.cmd('gpio 35 1'); L.tick(500); L.cmd('gpio 35 0'); L.tick(3000)
-    check('2 lần trong 15s chưa báo động', not L.status()['alarm'])
-    L.cmd('gpio 35 1'); L.tick(500)
-    check('TC14 lần thứ 3 trong 15s: báo động', L.status()['alarm'])
-    L.cmd('gpio 35 0'); L.close()
-    L = Lock(EXE, PREF); L.tick(31000)
-    for _ in range(3):
-        L.cmd('gpio 35 1'); L.tick(500); L.cmd('gpio 35 0'); L.tick(7000)
-    check('3 lần trong đúng 15,0s (biên): mở cửa sổ mới, không báo động', not L.status()['alarm'])
+    check('TC40 PIR thấy người: chỉ yêu cầu quét mặt, chưa báo động', ping_scan(L) > 0 and st['motion'] and not st['alarm'], (st, o))
+    check('TC13 không còn LED vàng (không có chân/giá trị yellow)', 'yellow' not in o and set(o) >= {'red', 'green'}, o)
+    L.cmd('gpio 35 0'); L.tick(500)
+    for _ in range(6):                             # PIR nhiễu / vẫy liên tục nhiều lần
+        L.tick(9000); ping_scan(L)
+        L.cmd('gpio 35 1'); L.tick(500); L.cmd('gpio 35 0'); L.tick(500)
+    check('TC14 PIR kích nhiều lần: KHÔNG báo động', not L.status()['alarm'])
     L.close()
-    L = Lock(EXE, PREF); L.tick(31000)
-    for _ in range(3):
-        L.cmd('gpio 35 1'); L.tick(500); L.cmd('gpio 35 0'); L.tick(6700)
-    check('3 lần trong 14,4s: báo động', L.status()['alarm'])
-    L.unlock('1234')
-    for _ in range(3):
-        L.cmd('gpio 35 1'); L.tick(300); L.cmd('gpio 35 0'); L.tick(300)
-    check('Cửa đang mở thì PIR không báo động', not L.status()['alarm'])
+    L = Lock(EXE, PREF); L.tick(31000); ping_scan(L)
+    L.cmd('gpio 35 1'); L.tick(300); L.cmd('gpio 35 0'); L.tick(300)
+    first = ping_scan(L)
+    L.cmd('gpio 35 1'); L.tick(300); L.cmd('gpio 35 0'); L.tick(300)
+    check('Chống nhiễu: 2 xung PIR trong 8s chỉ tạo 1 lần quét', first > 0 and ping_scan(L) == first, (first,))
+    L.unlock('1234'); L.tick(10)
+    check('Cửa đang mở: PIR không yêu cầu quét, không báo động', not L.status()['alarm'])
+    L.close()
+
+
+def tc38_scan_alarm_rules():
+    """Báo động CHỈ khi sai PIN hoặc sai mặt. Không có mặt / mặt đúng / PIR không báo động."""
+    L = Lock(EXE, PREF); L.tick(10); ping_scan(L)
+    r = L.post('/face/scan')
+    check('TC38 nút Quét mặt trên web: yêu cầu thành công', r['ok'] and ping_scan(L) > 0, r)
+    _, _, r = L.face('noface', 'none', score='0')
+    st = L.status()
+    check('TC38 không thấy mặt: KHÔNG báo động, cửa vẫn khóa', not st['alarm'] and st['locked'], (r, st))
+    L.tick(9000)
+    _, _, r = L.face('match', 'Duy')
+    check('TC38 mặt đúng: mở cửa, không báo động', not L.status()['locked'] and not L.status()['alarm'], r)
+    L.tick(6000)
+    _, _, r = L.face('unknown', 'unknown', score='0.12')
+    st = L.status()
+    check('TC38 MẶT SAI 1 lần: báo động ngay (còi + relay 2)', st['alarm'] and L.out()['relay_alarm'] == 0, st)
+    L.close()
+    L = Lock(EXE, PREF); L.tick(10)
+    for p in ('0000', '0001'):
+        L.unlock(p)
+    check('TC38 PIN sai 2 lần: chưa báo động', not L.status()['alarm'])
+    L.unlock('0002')
+    check('TC38 PIN sai 3 lần: báo động', L.status()['alarm'])
     L.close()
 
 
@@ -354,12 +382,11 @@ def tc25_33_face():
     r = L.post('/face', event='match', name='Duy', score='0.9', sig=sig)
     check('Nonce quá 10 giây: bị từ chối', not r['ok'] and 'Nonce' in r['msg'], r)
     check('Sau các lần giả mạo cửa vẫn khóa', L.status()['locked'])
-    for i in range(2):
-        L.face('unknown', 'unknown', score='0.12')
-    check('Người lạ 2 lần: chưa báo động', not L.status()['alarm'])
+    _, _, r = L.face('noface', 'none', score='0')
+    check('Không thấy mặt: không báo động', not L.status()['alarm'])
     _, _, r = L.face('unknown', 'unknown', score='0.12')
     st = L.status()
-    check('TC28 người lạ 3 lần trong 60s: báo động', st['alarm'] and st['ai']['last'] == 'Người lạ', st)
+    check('TC28 mặt sai: báo động ngay', st['alarm'] and st['ai']['last'] == 'Người lạ', st)
     st_json = json.dumps(st, ensure_ascii=False)
     check('/status không lộ PIN, hash, salt', '1234' not in st_json and 'hash' not in st_json and 'salt' not in st_json)
     L.close()
@@ -399,9 +426,17 @@ def tc35_37_serial_wokwi():
     check('TC37 Serial "face Duy" mở cửa', 'Đã mở khóa cho Duy' in s and not L.status()['locked'], s)
     L.tick(5100)
     L.cmd('serial lock')
-    for _ in range(3):
-        s = L.ser('face ?')
-    check('TC37 "face ?" 3 lần: báo động', L.status()['alarm'], s)
+    s = L.ser('face none')
+    check('TC37 "face none" (không thấy mặt): không báo động', not L.status()['alarm'], s)
+    s = L.ser('face ?')
+    check('TC37 "face ?" (mặt sai): báo động', L.status()['alarm'], s)
+    L.cmd('serial lock'); L.tick(100)
+    s = L.ser('scan')
+    check('Serial "scan": giả lập yêu cầu quét mặt của AI Cam', 'AI Cam' in s, s)
+    L.cmd('gpio 17 0'); L.tick(400); L.cmd('gpio 17 1'); L.tick(300)
+    check('Wokwi nút AI mặt quen (GPIO17): mở cửa', not L.status()['locked'], L.status())
+    L.tick(5100); L.cmd('gpio 16 0'); L.tick(400); L.cmd('gpio 16 1'); L.tick(300)
+    check('Wokwi nút AI mặt lạ (GPIO16): báo động', L.status()['alarm'], L.status())
     s = L.ser('doipin 1234 2580')
     check('Serial "doipin" đổi PIN', 'Đổi PIN thành công' in s, s)
     s = L.ser('xyz')
@@ -414,7 +449,7 @@ def tc35_37_serial_wokwi():
 
 
 for fn in (tc01_boot, tc02_03_unlock_autolock, tc04_06_wrong_lockout, tc10_validation, tc11_16_23_changepin_persist,
-           tc18_20_persist_escalate, tc12_24_buttons, tc13_14_pir, tc25_33_face, tc29_2fa, tc35_37_serial_wokwi):
+           tc18_20_persist_escalate, tc12_24_buttons, tc13_14_pir, tc38_scan_alarm_rules, tc25_33_face, tc29_2fa, tc35_37_serial_wokwi):
     run(fn)
 
 ok = sum(1 for _, g, _ in results if g)

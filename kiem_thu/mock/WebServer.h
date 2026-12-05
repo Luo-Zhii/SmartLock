@@ -7,6 +7,8 @@ class WebServer {
   std::function<void()> notFound;
   std::map<std::string, std::string> args, headers;
   int code = 0; std::string type, body;
+  struct Cl { IPAddress remoteIP() { return IPAddress(192, 168, 4, 2); } };
+  Cl client() { return Cl(); }
   WebServer(int) {}
   void on(const char* p, HTTPMethod m, std::function<void()> f) { routes[std::string(m == HTTP_GET ? "GET " : "POST ") + p] = f; }
   void onNotFound(std::function<void()> f) { notFound = f; }

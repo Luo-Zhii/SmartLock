@@ -75,7 +75,9 @@ inline bool isDigit(char c) { return c >= '0' && c <= '9'; }
 inline bool isAlphaNumeric(char c) { return isalnum((unsigned char)c) != 0; }
 
 // ---- Serial giả
-struct IPAddress { int a, b, c, d; IPAddress(int A = 0, int B = 0, int C = 0, int D = 0) : a(A), b(B), c(C), d(D) {} };
+struct IPAddress { int a, b, c, d; IPAddress(int A = 0, int B = 0, int C = 0, int D = 0) : a(A), b(B), c(C), d(D) {}
+  operator bool() const { return a || b || c || d; }
+  String toString() const { char x[32]; snprintf(x, 32, "%d.%d.%d.%d", a, b, c, d); return String(x); } };
 struct SerialMock {
   std::string in, out;
   void begin(int) {}

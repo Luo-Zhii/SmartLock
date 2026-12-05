@@ -70,6 +70,8 @@ const int EV_MAX = 8;
 const unsigned long POLL_MS = 500;
 struct CamEvent { long id; uint8_t* buf; size_t len; };
 CamEvent events[EV_MAX];
+SemaphoreHandle_t evMutex;          // bảo vệ events[] vì poll chạy ở task riêng
+volatile unsigned long lastPollOk = 0;   // lần cuối hỏi khóa thành công
 long lockSeq = -1;                 // số sự kiện cuối đã xử lý (-1 = chưa đồng bộ với khóa)
 unsigned long lastPoll = 0;
 
@@ -128,28 +130,40 @@ void snapEvent(long id, const String& tag) {
   esp_camera_fb_return(fb);
   if (!copy) return;
   frames++;
+  xSemaphoreTake(evMutex, portMAX_DELAY);
   CamEvent& e = events[id % EV_MAX];
   if (e.buf) free(e.buf);
   e.id = id; e.buf = copy; e.len = len;
+  xSemaphoreGive(evMutex);
   Serial.println("Anh su kien #" + String(id) + " " + tag);
 }
 
 void clearEvents() {
+  xSemaphoreTake(evMutex, portMAX_DELAY);
   for (CamEvent& e : events) {
     if (e.buf) free(e.buf);
     e.buf = nullptr; e.len = 0; e.id = 0;
   }
+  xSemaphoreGive(evMutex);
 }
 
 void handleEvent() {
   if (!keyOk()) return;
   long id = server.arg("i").toInt();
+  uint8_t* copy = nullptr; size_t len = 0;
+  xSemaphoreTake(evMutex, portMAX_DELAY);
   CamEvent& e = events[(id > 0 ? id : 0) % EV_MAX];
-  if (id <= 0 || e.id != id || !e.buf) { server.send(404, "text/plain", "Khong co anh"); return; }
+  if (id > 0 && e.id == id && e.buf) {
+    copy = (uint8_t*)ps_malloc(e.len);
+    if (copy) { memcpy(copy, e.buf, e.len); len = e.len; }
+  }
+  xSemaphoreGive(evMutex);
+  if (!copy) { server.send(404, "text/plain", "Khong co anh"); return; }
   server.sendHeader("Cache-Control", "max-age=86400");
-  server.setContentLength(e.len);
+  server.setContentLength(len);
   server.send(200, "image/jpeg", "");
-  server.sendContent((const char*)e.buf, e.len);
+  server.sendContent((const char*)copy, len);
+  free(copy);
 }
 
 // Trả lời của khóa (text): dòng đầu "seq N", mỗi dòng sau "id tag" là một sự kiện cần chụp
@@ -185,9 +199,22 @@ void pollLock() {
   http.setConnectTimeout(800);
   http.setTimeout(800);
   if (!http.begin(String(LOCK_POLL_URL) + CAM_KEY)) return;
-  if (http.GET() == 200) applyPoll(http.getString());
+  int code = http.GET();
+  if (code == 200) { lastPollOk = millis(); applyPoll(http.getString()); }
+  else {
+    static unsigned long lastWarn = 0;
+    if (millis() - lastWarn > 3000) { lastWarn = millis(); Serial.printf("Poll khoa loi: %d (%s) RSSI=%d\n", code, HTTPClient::errorToString(code).c_str(), WiFi.RSSI()); }
+  }
   http.end();
 }
+
+// Hỏi khóa ở task riêng: web server bị nghẽn vì điện thoại chậm cũng không làm camera "mất kết nối"
+void pollTask(void*) {
+  for (;;) { pollLock(); vTaskDelay(pdMS_TO_TICKS(20)); }
+}
+
+// (đã bỏ bộ giám sát tự nối lại WiFi / tự khởi động lại theo yêu cầu)
+void watchdogPoll() {}
 
 void handleFlash() {
   if (!keyOk()) return;
@@ -246,6 +273,7 @@ void setup() {
   pinMode(FLASH_LED_PIN, OUTPUT);
   digitalWrite(FLASH_LED_PIN, LOW);
 
+  evMutex = xSemaphoreCreateMutex();
   cameraOk = initCamera();
 
   WiFi.mode(WIFI_STA);
@@ -261,10 +289,11 @@ void setup() {
   server.on("/status", HTTP_GET, handleStatus);
   server.begin();
   Serial.println("Camera: http://192.168.4.50/?key=" + String(CAM_KEY));
+  xTaskCreatePinnedToCore(pollTask, "pollTask", 8192, nullptr, 1, nullptr, 0);
 }
 
 void loop() {
   keepWifi();
   server.handleClient();
-  pollLock();
+  watchdogPoll();
 }
