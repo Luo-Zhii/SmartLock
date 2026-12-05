@@ -2,27 +2,35 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Đăng nhập admin · SmartLock</title>
 <style>
-:root{--bg:#0b0d11;--card:#151a21;--line:#242c37;--txt:#e7ecf2;--muted:#8a95a6;--blue:#4c8dff;--green:#34d399;--red:#f87171}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
-.wrap{max-width:420px;margin:8vh auto 0}
-h1{font-size:20px;margin:4px 0 2px}
-p.sub{margin:0 0 16px;color:var(--muted);font-size:13px}
+:root{--bg:#0b1120;--card:#141c2e;--line:#24304c;--txt:#e7edf6;--muted:#8b99ae;--accent:#4c8dff;--bad:#f87171}
+[data-theme="light"]{--bg:#eef2f7;--card:#ffffff;--line:#dce4ef;--txt:#17243a;--muted:#5b6a80;--accent:#2f6bff;--bad:#dc2626}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{background:var(--bg)}
+body{margin:0;background:radial-gradient(880px 600px at 50% -12%,var(--bg) 0%,var(--bg) 100%) fixed;color:var(--txt);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));min-height:100dvh;-webkit-font-smoothing:antialiased}
+.wrap{max-width:420px;margin:6vh auto 0}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+h1{font-size:20px;margin:0 0 2px;font-weight:600;letter-spacing:.1px}
+p.sub{margin:0;color:var(--muted);font-size:13px}
+.icon-btn{width:40px;height:40px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.icon-btn svg{width:19px;height:19px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
 label{display:block;color:var(--muted);font-size:12px;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.06em}
-input{width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0e1218;color:var(--txt);font-size:16px}
-button{margin-top:16px;width:100%;min-height:46px;border-radius:10px;border:0;background:var(--blue);color:#fff;font-weight:600;font-size:15px;cursor:pointer}
+input{width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-size:16px;outline:none}
+input:focus{border-color:var(--accent)}
+button[type=submit]{margin-top:16px;width:100%;min-height:46px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:15px;cursor:pointer;touch-action:manipulation}
 button:disabled{opacity:.5}
-#msg{margin-top:12px;min-height:22px;font-size:14px;color:var(--red)}
+#msg{margin-top:12px;min-height:22px;font-size:14px;color:var(--bad)}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>🔐 Đăng nhập admin</h1>
-<p class="sub">Chỉ quản trị viên mới được thêm / xóa khuôn mặt. Người khác chỉ quét mặt để mở cửa.</p>
+<header>
+<div><h1>Đăng nhập admin</h1><p class="sub">Chỉ quản trị viên mới được thêm / xóa khuôn mặt.</p></div>
+<button class="icon-btn" id="themeBtn" aria-label="Đổi sáng tối"><svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
+</header>
 <form class="card" id="f">
   <label for="u">Tài khoản</label>
   <input id="u" autocomplete="username" autocapitalize="none" required>
@@ -34,6 +42,11 @@ button:disabled{opacity:.5}
 </div>
 <script>
 const $ = id => document.getElementById(id);
+try{ if(localStorage.getItem('sl-theme') === 'light') document.documentElement.dataset.theme = 'light'; }catch(e){}
+const sun = $('iconSun'), moon = $('iconMoon');
+function renderTheme(){ const light = document.documentElement.dataset.theme === 'light'; sun.style.display = light ? 'none' : ''; moon.style.display = light ? '' : 'none'; }
+$('themeBtn').onclick = () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; try{ localStorage.setItem('sl-theme', document.documentElement.dataset.theme); }catch(e){} renderTheme(); };
+renderTheme();
 $('f').onsubmit = async e => {
   e.preventDefault(); $('go').disabled = true; $('msg').textContent = '';
   try {

@@ -2,26 +2,34 @@
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nạp khuôn mặt · SmartLock</title>
 <style>
-:root{--bg:#0b0d11;--card:#151a21;--line:#242c37;--txt:#e7ecf2;--muted:#8a95a6;--blue:#4c8dff;--green:#34d399;--red:#f87171}
+:root{--bg:#0b1120;--card:#141c2e;--card2:#182238;--line:#24304c;--line2:#33415c;--txt:#e7edf6;--muted:#8b99ae;--accent:#4c8dff;--ok:#34d399;--bad:#f87171}
+[data-theme="light"]{--bg:#eef2f7;--card:#ffffff;--card2:#f7f9fc;--line:#dce4ef;--line2:#c6d1e0;--txt:#17243a;--muted:#5b6a80;--accent:#2f6bff;--ok:#0e9f6e;--bad:#dc2626}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+html{background:var(--bg)}
+body{margin:0;background:radial-gradient(880px 600px at 50% -12%,var(--bg) 0%,var(--bg) 100%) fixed;color:var(--txt);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));min-height:100dvh;-webkit-font-smoothing:antialiased}
 .wrap{max-width:520px;margin:0 auto}
-h1{font-size:20px;margin:4px 0 2px}
-p.sub{margin:0 0 16px;color:var(--muted);font-size:13px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:8px 0 16px}
+h1{font-size:20px;margin:0 0 2px;font-weight:600;letter-spacing:.1px}
+p.sub{margin:0;color:var(--muted);font-size:13px}
+p.sub a{color:var(--accent);text-decoration:none}
+.icon-btn{width:40px;height:40px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--muted);display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.icon-btn svg{width:19px;height:19px}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px;text-transform:uppercase;letter-spacing:.06em}
-input[type=text]{width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#0e1218;color:var(--txt);font-size:16px}
+input[type=text]{width:100%;min-height:46px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--txt);font-size:16px;outline:none}
+input[type=text]:focus{border-color:var(--accent)}
 .row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-button,.file{min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#1a2029;color:var(--txt);font-size:15px;cursor:pointer;flex:1;display:inline-flex;align-items:center;justify-content:center}
-button.primary{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
-button.danger{color:var(--red);flex:none;min-height:36px;padding:0 12px}
+button,.file{min-height:46px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--txt);font-size:15px;cursor:pointer;flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation}
+button svg{width:16px;height:16px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.danger{color:var(--bad);flex:none;min-height:36px;padding:0 12px}
 button:disabled{opacity:.5}
 .file input{display:none}
 #msg{margin-top:12px;min-height:22px;font-size:14px}
-.ok{color:var(--green)}.err{color:var(--red)}
+.ok{color:var(--ok)}.err{color:var(--bad)}
 .people{list-style:none;margin:0;padding:0}
 .people li{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .people li:last-child{border-bottom:0}
@@ -33,17 +41,19 @@ button:disabled{opacity:.5}
 </head>
 <body>
 <div class="wrap">
-<h1>Nạp khuôn mặt</h1>
-<p class="sub">Thêm người được mở cửa bằng khuôn mặt · SmartLock Nhóm 08 · <a href="#" id="logout" style="color:var(--blue)">Đăng xuất</a></p>
+<header>
+<div><h1>Nạp khuôn mặt</h1><p class="sub">Thêm người được mở cửa bằng khuôn mặt · <a href="#" id="logout">Đăng xuất</a></p></div>
+<button class="icon-btn" id="themeBtn" aria-label="Đổi sáng tối"><svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg><svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
+</header>
 
 <div class="card">
   <label for="name">Tên hiển thị (chữ không dấu, số, khoảng trắng, _ - .)</label>
   <input id="name" type="text" maxlength="24" placeholder="Ví dụ: Duy" autocomplete="off">
   <div class="row">
-    <label class="file">📁 Chọn ảnh (nhiều ảnh được)
+    <label class="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Chọn ảnh
       <input id="files" type="file" accept="image/*" multiple capture="user">
     </label>
-    <button id="camBtn">📷 Chụp từ camera cửa</button>
+    <button id="camBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Chụp từ camera</button>
   </div>
   <div class="thumbs" id="thumbs"></div>
   <div class="row"><button class="primary" id="saveBtn">Lưu khuôn mặt</button></div>
@@ -59,6 +69,11 @@ button:disabled{opacity:.5}
 
 <script>
 const $ = id => document.getElementById(id);
+try{ if(localStorage.getItem('sl-theme') === 'light') document.documentElement.dataset.theme = 'light'; }catch(e){}
+const sun = $('iconSun'), moon = $('iconMoon');
+function renderTheme(){ const light = document.documentElement.dataset.theme === 'light'; sun.style.display = light ? 'none' : ''; moon.style.display = light ? '' : 'none'; }
+$('themeBtn').onclick = () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; try{ localStorage.setItem('sl-theme', document.documentElement.dataset.theme); }catch(e){} renderTheme(); };
+renderTheme();
 let picked = [];
 function msg(t, ok){ $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; }
 $('files').onchange = e => {
@@ -76,7 +91,7 @@ async function api(url, opt){
 $('saveBtn').onclick = async () => {
   const name = $('name').value.trim();
   if(!name){ msg('Hãy nhập tên', false); return; }
-  if(!picked.length){ msg('Hãy chọn ít nhất 1 ảnh, hoặc bấm Chụp từ camera cửa', false); return; }
+  if(!picked.length){ msg('Hãy chọn ít nhất 1 ảnh, hoặc bấm Chụp từ camera', false); return; }
   $('saveBtn').disabled = true; msg('Đang học khuôn mặt...', true);
   const fd = new FormData(); fd.append('name', name);
   picked.forEach(f => fd.append('photos', f));
