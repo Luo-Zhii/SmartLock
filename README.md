@@ -51,6 +51,23 @@ Mở cửa bằng **khuôn mặt** (hoặc mặt + PIN ở chế độ 2 lớp) 
 - [Kiểm thử nhanh](#-kiểm-thử-nhanh)
 - [Xử lý lỗi thường gặp](#-xử-lý-lỗi-thường-gặp)
 - [Hạn chế & hướng phát triển](#-hạn-chế--hướng-phát-triển)
+- [Mở tài liệu và bản xem trước HTML](#-mở-tài-liệu-và-bản-xem-trước-html)
+
+---
+
+## 🖥 Mở tài liệu và bản xem trước HTML
+
+Hai file HTML trong `docs/` đã **tách khỏi ESP32** — mở trực tiếp bằng trình duyệt là chạy được, không cần board, không cần server, không cần Internet.
+
+- **`docs/SmartLock_HuongDan.html`** — tài liệu hướng dẫn đầy đủ (cải tiến, AI, cắm dây, bảo mật, kiểm thử). Mở rồi nhấn `Ctrl+P` để lưu thành PDF.
+- **`docs/SmartLock_preview.html`** — bản mô phỏng giao diện web khóa ngay trong trình duyệt (PIN mặc định `1234`). Thêm `?screen` vào cuối URL để xem chế độ `/screen`.
+
+Cách mở trên Linux: double-click file trong trình quản lý file, hoặc chạy:
+
+```bash
+xdg-open docs/SmartLock_HuongDan.html
+xdg-open docs/SmartLock_preview.html
+```
 
 ---
 
