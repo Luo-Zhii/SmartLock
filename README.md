@@ -24,9 +24,9 @@ Mở cửa bằng **khuôn mặt** (hoặc mặt + PIN ở chế độ 2 lớp) 
 
 > 📄 **Báo cáo:** [`Bao_cao_IOT_Nhom08_final.docx`](Bao_cao_IOT_Nhom08_final.docx) (bản PDF: [`Bao_cao_IOT_Nhom08_final.pdf`](Bao_cao_IOT_Nhom08_final.pdf)). **Mô tả hệ thống:** [`SmartLock_MoTa_HeThong.pdf`](SmartLock_MoTa_HeThong.pdf).
 >
-> 📘 **Hướng dẫn đầy đủ** gồm bảng cải tiến so với lần 1, chương AI nhận diện khuôn mặt, sơ đồ chân ESP32, cắm dây từng bước có kiểm tra, ảnh demo, giải thích code, bảo mật, 24 kịch bản kiểm thử và xử lý lỗi: mở file [`SmartLock_HuongDan.html`](SmartLock_HuongDan.html) bằng trình duyệt, nhấn **Ctrl+P** để lưu thành PDF.
+> 📘 **Hướng dẫn đầy đủ** gồm bảng cải tiến so với lần 1, chương AI nhận diện khuôn mặt, sơ đồ chân ESP32, cắm dây từng bước có kiểm tra, ảnh demo, giải thích code, bảo mật, 24 kịch bản kiểm thử và xử lý lỗi: mở file [`docs/SmartLock_HuongDan.html`](docs/SmartLock_HuongDan.html) bằng trình duyệt, nhấn **Ctrl+P** để lưu thành PDF.
 >
-> 🖥 **Xem thử giao diện không cần board:** mở [`SmartLock_preview.html`](SmartLock_preview.html). Trang này mô phỏng ESP32 ngay trong trình duyệt theo đúng luật của code (PIN mặc định `1234`, sai 3 lần bị tạm khóa, đổi PIN…). Thêm `?screen` vào cuối địa chỉ để xem chế độ `/screen`.
+> 🖥 **Xem thử giao diện không cần board:** mở [`docs/SmartLock_preview.html`](docs/SmartLock_preview.html). Trang này mô phỏng ESP32 ngay trong trình duyệt theo đúng luật của code (PIN mặc định `1234`, sai 3 lần bị tạm khóa, đổi PIN…). Thêm `?screen` vào cuối địa chỉ để xem chế độ `/screen`.
 
 ---
 
@@ -207,7 +207,9 @@ Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **b
 │   └── SmartLockCam.ino         # Mã nguồn ESP32-CAM: ảnh cho AI + web, chụp ảnh sự kiện theo lệnh của khóa
 ├── docs/
 │   ├── esp32cam_noi_day.png     # Hình cắm dây ESP32-CAM khi chạy (chỉ nguồn 5V + GND)
-│   └── esp32cam_nap_code.png    # Hình nạp code ESP32-CAM (đế MB hoặc USB-TTL)
+│   ├── esp32cam_nap_code.png    # Hình nạp code ESP32-CAM (đế MB hoặc USB-TTL)
+│   ├── SmartLock_HuongDan.html  # Tài liệu hướng dẫn + báo cáo cải tiến (xuất được PDF)
+│   └── SmartLock_preview.html   # Xem thử giao diện web, mô phỏng trong trình duyệt (có nút giả lập camera AI)
 ├── ai_server/
 │   ├── face_ai.py               # Máy chủ AI: serve (trang nạp mặt + quét theo yêu cầu), enroll, enroll-cam, check, run, set-admin
 │   ├── config.json              # Địa chỉ camera, khóa, chuỗi bí mật, ngưỡng, tài khoản admin
@@ -229,8 +231,6 @@ Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **b
 │   ├── test_ai_auth.py          # Kiểm tra xác thực admin của máy chủ AI (TC39)
 │   ├── ui_real.js + bridge.py   # Kiểm tra giao diện web thật trong trình duyệt
 │   └── harness.cpp, build.sh, mock/, mock_cam/
-├── SmartLock_HuongDan.html      # Tài liệu hướng dẫn + báo cáo cải tiến (xuất được PDF)
-├── SmartLock_preview.html       # Xem thử giao diện web, mô phỏng trong trình duyệt (có nút giả lập camera AI)
 ├── SmartLock_MoTa_HeThong.pdf   # Mô tả hệ thống (bản in của hướng dẫn, không gồm phụ lục mã nguồn)
 ├── Bao_cao_IOT_Nhom08_final.docx / .pdf   # Báo cáo bài tập lớn
 └── README.md
