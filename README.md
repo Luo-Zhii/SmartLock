@@ -219,15 +219,9 @@ Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **b
 ```
 .
 ├── SmartLock/
-│   ├── smartlock.ino            # Mã nguồn Arduino cho khóa ESP32 (không cần thư viện ngoài)
-│   └── web_ui.h                 # TỰ SINH từ web/index.html (chạy python3 web/generate_headers.py)
+│   └── smartlock.ino            # Mã nguồn Arduino cho khóa ESP32 (không cần thư viện ngoài)
 ├── SmartLockCam/
-│   ├── SmartLockCam.ino         # Mã nguồn ESP32-CAM: ảnh cho AI + web, chụp ảnh sự kiện theo lệnh của khóa
-│   └── cam_view.h               # TỰ SINH từ web/cam.html
-├── web/                         # Web UI (HTML gốc, đã tách khỏi .ino)
-│   ├── index.html               # Giao diện web khóa (dùng cho trang / và /screen)
-│   ├── cam.html                 # Trang xem camera của ESP32-CAM
-│   └── generate_headers.py      # Tự sinh web_ui.h + cam_view.h từ 2 file .html trên
+│   └── SmartLockCam.ino         # Mã nguồn ESP32-CAM: ảnh cho AI + web, chụp ảnh sự kiện theo lệnh của khóa
 ├── docs/
 │   ├── esp32cam_noi_day.png     # Hình cắm dây ESP32-CAM khi chạy (chỉ nguồn 5V + GND)
 │   ├── esp32cam_nap_code.png    # Hình nạp code ESP32-CAM (đế MB hoặc USB-TTL)
@@ -244,7 +238,6 @@ Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **b
 │   └── faces/                   # Ảnh đăng ký: faces/<Tên>/*.jpg
 ├── wokwi/
 │   ├── sketch.ino               # Cùng mã nguồn, bật #define WOKWI_SIM (mạng Wokwi-GUEST, 3 nút giả lập AI Cam + lệnh face)
-│   ├── web_ui.h                 # TỰ SINH từ web/index.html
 │   ├── kiem_tra_noi_day.py      # Kiểm tra sơ đồ Wokwi khớp chân trong code (python3, không cần thư viện)
 │   ├── diagram.json             # Sơ đồ Wokwi (đã bỏ LED vàng, có 3 nút giả lập AI Cam)
 │   └── wokwi-project.txt
@@ -259,8 +252,6 @@ Sự kiện được chụp: **người lạ** trước camera, **sai PIN**, **b
 ├── Bao_cao_IOT_Nhom08_final.docx / .pdf   # Báo cáo bài tập lớn
 └── README.md
 ```
-
-> 💡 **Sửa giao diện web:** sửa `web/index.html` (khóa) hoặc `web/cam.html` (camera) rồi chạy `python3 web/generate_headers.py` để cập nhật `web_ui.h` / `cam_view.h` trước khi nạp lại code.
 
 ## 🧰 Linh kiện
 
@@ -369,7 +360,7 @@ Driver: Windows cần cài CP210x hoặc CH340. Linux chạy lệnh `sudo usermo
 
 ## 🧪 Chạy trên Wokwi
 
-Dự án của nhóm: <https://wokwi.com/projects/478884353482184705>. Mở dự án, dán đè `wokwi/sketch.ino`, `wokwi/web_ui.h` và `wokwi/diagram.json` của bản final rồi bấm ▶. `sketch.ino` giống hệt `SmartLock/smartlock.ino`, chỉ bật dòng `#define WOKWI_SIM`.
+Dự án của nhóm: <https://wokwi.com/projects/478884353482184705>. Mở dự án, dán đè `wokwi/sketch.ino` và `wokwi/diagram.json` của bản final rồi bấm ▶. `sketch.ino` giống hệt `SmartLock/smartlock.ino`, chỉ bật dòng `#define WOKWI_SIM`.
 
 **Giới hạn của Wokwi** (theo docs.wokwi.com): ESP32 mô phỏng chỉ có mạng `Wokwi-GUEST`; mở web của ESP32 cần Private Gateway (tài khoản trả phí, vào `http://localhost:9080`); không có ESP32-CAM. Vì vậy thử bằng **lệnh trong Serial Monitor**:
 

@@ -14,5 +14,5 @@ protos=[m.group(1).strip()+';' for m in pat.finditer(src)]
 first=pat.search(src).start()
 open(sys.argv[2],'w').write(src[:first]+'\n'.join(protos)+'\n\n'+src[first:])
 P
-g++ -std=c++17 -O1 -Wall -Wno-unused-result -I "$H/mock" -I "$(cd "$(dirname "$1")" && pwd)" -DSKETCH="\"$COPY\"" -o "$2" "$H/harness.cpp" -lcrypto 2>&1 | grep -E 'error'
+g++ -std=c++17 -O1 -Wall -Wno-unused-result -I "$H/mock" -DSKETCH="\"$COPY\"" -o "$2" "$H/harness.cpp" -lcrypto 2>&1 | grep -E 'error' 
 exit 0
