@@ -69,8 +69,6 @@ xdg-open docs/SmartLock_HuongDan.html
 xdg-open docs/SmartLock_preview.html
 ```
 
-> 🎨 **Giao diện web thật** nằm ở `web/index.html` + `web/cam.html` (nguồn nạp vào ESP32). Sửa chúng rồi chạy `python3 web/generate_headers.py` — xem mục [Cài đặt & nạp code](#-cài-đặt--nạp-code). `docs/SmartLock_preview.html` chỉ là bản xem thử độc lập, không cần board.
-
 ---
 
 ## 🚀 Cải tiến so với bản lần 1
@@ -364,8 +362,6 @@ Quy tắc: linh kiện có chân trần (LED, điện trở, nút, còi) cắm t
 5. Bấm **Upload**. Nếu báo lỗi `Failed to connect`, hãy giữ nút **BOOT** cho đến khi thấy chữ `Writing...`.
 6. Mở Serial Monitor ở **115200 baud** rồi bấm **EN**.
 7. Nạp `SmartLockCam/SmartLockCam.ino` cho ESP32-CAM theo mục [ESP32-CAM: cắm dây & nạp code](#-esp32-cam-cắm-dây--nạp-code), rồi chạy máy chủ AI theo mục [AI nhận diện khuôn mặt](#-ai-nhận-diện-khuôn-mặt).
-
-> 🎨 **Sửa giao diện web:** mở `web/index.html` (khóa) hoặc `web/cam.html` (camera) để sửa, rồi chạy `python3 web/generate_headers.py` — script tự cập nhật `SmartLock/web_ui.h`, `SmartLockCam/cam_view.h` và `wokwi/web_ui.h`. Nạp lại code (bước 5 hoặc 7) là thấy giao diện mới.
 
 Driver: Windows cần cài CP210x hoặc CH340. Linux chạy lệnh `sudo usermod -aG dialout $USER` rồi đăng nhập lại.
 
