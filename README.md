@@ -1,6 +1,6 @@
 # 🔐 SmartLock – Khóa cửa thông minh có Camera AI nhận diện khuôn mặt (ESP32 + ESP32-CAM) · Bản final
 
-Đề tài IoT của **Nhóm 08** (Đại học Thăng Long, môn Internet of Things, GVHD Nguyễn Hùng Cường): **Khóa cửa thông minh kết hợp nhập mật khẩu (PIN Code) trên Web**, trọng tâm là *bảo mật & xử lý chuỗi*.
+Đề tài IoT của **Nhóm 08** (Đại học Thăng Long, môn Internet of Things, GVHD Vũ Minh Thoại): **Khóa cửa thông minh kết hợp nhập mật khẩu (PIN Code) trên Web**, trọng tâm là *bảo mật & xử lý chuỗi*.
 
 | MSSV | Họ tên |
 |---|---|
